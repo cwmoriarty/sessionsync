@@ -66,6 +66,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -222,6 +226,185 @@ pre {
 
 .drop-zone p {
   margin: 0 0 8px;
+}
+
+.start-paths {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.start-paths-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.start-paths-head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.start-paths-head p {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+}
+
+.os-switcher {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+}
+
+.os-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.os-btn:hover {
+  color: var(--text);
+}
+
+.os-btn[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.path-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.path-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 190px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+@media (max-width: 640px) {
+  .path-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .path-browser {
+    grid-column: 1 / -1;
+  }
+}
+
+.path-browser {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.path-browser strong {
+  font-size: 13px;
+}
+
+.path-browser span {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.path-value {
+  display: block;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-size: 12px;
+  padding: 4px 8px;
+  user-select: all;
+}
+
+.copy {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.copy-button {
+  min-inline-size: 32px;
+  min-block-size: 28px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.copy-button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.copy-button[data-copied] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.copy-button[data-failed] {
+  border-color: #c92a2a;
+  color: #c92a2a;
+}
+
+.copy-button .icon-check {
+  display: none;
+}
+
+.copy-button[data-copied] .icon-copy {
+  display: none;
+}
+
+.copy-button[data-copied] .icon-check {
+  display: block;
+}
+
+.copy-tip {
+  position: absolute;
+  inset-inline-end: calc(100% + 6px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.copy-button[data-copied] + .copy-tip,
+.copy-button[data-failed] + .copy-tip {
+  opacity: 1;
 }
 
 .inspector-bar {

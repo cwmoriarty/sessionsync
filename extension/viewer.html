@@ -27,6 +27,18 @@
           <input id="file-input" type="file" multiple hidden>
           <button id="browse-btn" type="button" class="btn btn-secondary btn-sm">Choose Files</button>
         </div>
+        <details class="paths-drawer">
+          <summary>Target start paths</summary>
+          <div class="paths-drawer-body">
+            <div class="os-switcher" role="group" aria-label="Operating system">
+              <button type="button" class="os-btn" data-os="darwin" aria-pressed="false">macOS</button>
+              <button type="button" class="os-btn" data-os="win32" aria-pressed="false">Windows</button>
+              <button type="button" class="os-btn" data-os="linux" aria-pressed="false">Linux</button>
+            </div>
+            <p id="start-paths-hint" class="paths-hint"></p>
+            <ul id="start-paths-list" class="paths-mini-list"></ul>
+          </div>
+        </details>
         <ul id="dropped-list" class="source-list"></ul>
       </section>
 

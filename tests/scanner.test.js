@@ -5,6 +5,16 @@ import path from 'node:path';
 import os from 'node:os';
 import { scanProfiles, getBrowserRoots } from '../native-host/scanner.js';
 import { compressMozLz4 } from '../extension/parsers/index.js';
+import { TARGET_START_PATHS, detectClientOs } from '../extension/parsers/paths.js';
+
+test('TARGET_START_PATHS includes macOS, Windows, and Linux start paths and detectClientOs maps platforms', () => {
+  assert.ok(TARGET_START_PATHS.darwin.paths.some((p) => p.path.includes('Google/Chrome/Default/Sessions')));
+  assert.ok(TARGET_START_PATHS.win32.paths.some((p) => p.path.includes('%LOCALAPPDATA%')));
+  assert.ok(TARGET_START_PATHS.linux.paths.some((p) => p.path.includes('.mozilla/firefox')));
+  assert.equal(detectClientOs({ platform: 'MacIntel' }), 'darwin');
+  assert.equal(detectClientOs({ platform: 'Win32' }), 'win32');
+  assert.equal(detectClientOs({ platform: 'Linux x86_64' }), 'linux');
+});
 
 test('getBrowserRoots resolves expected profile locations across darwin, linux, and win32', () => {
   const macRoots = getBrowserRoots({ platform: 'darwin', homeDir: '/Users/alice' });

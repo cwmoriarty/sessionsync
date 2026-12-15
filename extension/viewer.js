@@ -1,4 +1,10 @@
 import { parseSessionBuffer, sessionToMarkdown } from './parsers/index.js';
+import { TARGET_START_PATHS, detectClientOs } from './parsers/paths.js';
+
+const COPY_SVG = '<svg class="icon-copy" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const CHECK_SVG = '<svg class="icon-check" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+const copyTimers = new WeakMap();
+let lastCopyMessage = '';
 
 const state = {
   activeSourceId: null,
@@ -575,6 +581,118 @@ els.exportJsonBtn.addEventListener('click', () => {
 });
 
 // Initialize on load
+function reportCopy(button, ok) {
+  const tip = button.nextElementSibling;
+  clearTimeout(copyTimers.get(button));
+  button.removeAttribute('data-copied');
+  button.removeAttribute('data-failed');
+
+  let message = ok ? 'Copied' : 'Copy failed';
+  if (message === lastCopyMessage) message += '\u00A0';
+  lastCopyMessage = message;
+
+  if (tip) tip.textContent = '';
+  void button.offsetWidth;
+  button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
+  if (tip) {
+    requestAnimationFrame(() => {
+      tip.textContent = message;
+    });
+  }
+
+  copyTimers.set(
+    button,
+    setTimeout(() => {
+      button.removeAttribute('data-copied');
+      button.removeAttribute('data-failed');
+      if (tip) tip.textContent = '';
+    }, 1800)
+  );
+}
+
+async function copyTargetText(button, target) {
+  const text = target.innerText.trim();
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    reportCopy(button, true);
+  } catch {
+    reportCopy(button, false);
+  }
+}
+
+if ('CommandEvent' in window) {
+  document.addEventListener(
+    'command',
+    (event) => {
+      if (event.command === '--copy' && event.source && event.target) {
+        copyTargetText(event.source, event.target);
+      }
+    },
+    true
+  );
+} else {
+  document.addEventListener('click', (event) => {
+    if (event.defaultPrevented) return;
+    const button = event.target.closest('button[command="--copy"]');
+    if (!button) return;
+    const target = document.getElementById(button.getAttribute('commandfor'));
+    if (target) copyTargetText(button, target);
+  });
+}
+
+function renderStartPaths(osKey) {
+  const key = TARGET_START_PATHS[osKey] ? osKey : 'darwin';
+  const spec = TARGET_START_PATHS[key];
+  const hint = document.getElementById('start-paths-hint');
+  const list = document.getElementById('start-paths-list');
+  const osBtns = document.querySelectorAll('.os-btn');
+  for (const btn of osBtns) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.os === key));
+  }
+  if (hint) hint.textContent = spec.shortcut;
+  if (!list) return;
+  list.textContent = '';
+  for (const item of spec.paths) {
+    const li = document.createElement('li');
+    li.className = 'path-mini-row';
+
+    const top = document.createElement('div');
+    top.className = 'path-mini-top';
+    const label = document.createElement('strong');
+    label.textContent = `${item.browser} (${item.note})`;
+
+    const code = document.createElement('code');
+    code.className = 'path-mini-code';
+    code.id = `ext-path-${item.id}`;
+    code.textContent = item.path;
+
+    const copyWrap = document.createElement('span');
+    copyWrap.className = 'copy';
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'copy-button';
+    copyBtn.setAttribute('command', '--copy');
+    copyBtn.setAttribute('commandfor', code.id);
+    copyBtn.setAttribute('aria-label', `Copy ${item.browser} (${item.note}) path`);
+    copyBtn.innerHTML = COPY_SVG + CHECK_SVG;
+
+    const tip = document.createElement('span');
+    tip.className = 'copy-tip';
+    tip.setAttribute('role', 'status');
+    copyWrap.append(copyBtn, tip);
+
+    top.append(label, copyWrap);
+    li.append(top, code);
+    list.append(li);
+  }
+}
+
+for (const btn of document.querySelectorAll('.os-btn')) {
+  btn.addEventListener('click', () => renderStartPaths(btn.dataset.os));
+}
+renderStartPaths(detectClientOs());
+
 (async () => {
   await Promise.all([loadLiveSessions(), scanLocalProfiles()]);
 })();

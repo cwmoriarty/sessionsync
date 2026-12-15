@@ -1,6 +1,10 @@
 import { parseSessionBuffer, sessionToMarkdown } from './parsers/index.js';
+import { TARGET_START_PATHS, detectClientOs } from './parsers/paths.js';
 
 let currentSession = null;
+let selectedOs = detectClientOs();
+let lastCopyMessage = '';
+const copyTimers = new WeakMap();
 
 const dropZone = document.getElementById('drop-zone');
 const fileInput = document.getElementById('file-input');
@@ -11,6 +15,147 @@ const searchInput = document.getElementById('search-input');
 const exportMdBtn = document.getElementById('export-md-btn');
 const exportJsonBtn = document.getElementById('export-json-btn');
 const results = document.getElementById('results');
+const startPathsHint = document.getElementById('start-paths-hint');
+const startPathsList = document.getElementById('start-paths-list');
+const osButtons = document.querySelectorAll('.os-btn');
+
+const COPY_SVG = '<svg class="icon-copy" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const CHECK_SVG = '<svg class="icon-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+
+function reportCopy(button, ok) {
+  const tip = button.nextElementSibling;
+  clearTimeout(copyTimers.get(button));
+  button.removeAttribute('data-copied');
+  button.removeAttribute('data-failed');
+
+  let message = ok ? 'Copied' : 'Copy failed';
+  if (message === lastCopyMessage) message += '\u00A0';
+  lastCopyMessage = message;
+
+  if (tip) tip.textContent = '';
+  void button.offsetWidth;
+  button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
+  if (tip) {
+    requestAnimationFrame(() => {
+      tip.textContent = message;
+    });
+  }
+
+  copyTimers.set(
+    button,
+    setTimeout(() => {
+      button.removeAttribute('data-copied');
+      button.removeAttribute('data-failed');
+      if (tip) tip.textContent = '';
+    }, 1800)
+  );
+}
+
+function legacyCopy(text) {
+  const previousFocus = document.activeElement;
+  const field = Object.assign(document.createElement('textarea'), { value: text });
+  field.setAttribute('readonly', '');
+  field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+  document.body.append(field);
+  field.select();
+  try {
+    return document.execCommand('copy');
+  } finally {
+    field.remove();
+    previousFocus?.focus({ preventScroll: true });
+  }
+}
+
+async function copyTargetText(button, target) {
+  const text = target.matches('input, textarea') ? target.value : target.innerText.trim();
+  if (!text) return;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else if (!legacyCopy(text)) {
+      throw new Error('Copy failed');
+    }
+    reportCopy(button, true);
+  } catch {
+    const ok = legacyCopy(text);
+    reportCopy(button, ok);
+  }
+}
+
+// Register exactly one copy path: native Invoker Commands when supported, click fallback otherwise
+if ('CommandEvent' in window) {
+  document.addEventListener(
+    'command',
+    (event) => {
+      if (event.command === '--copy' && event.source && event.target) {
+        copyTargetText(event.source, event.target);
+      }
+    },
+    true
+  );
+} else {
+  document.addEventListener('click', (event) => {
+    if (event.defaultPrevented) return;
+    const button = event.target.closest('button[command="--copy"]');
+    if (!button) return;
+    const target = document.getElementById(button.getAttribute('commandfor'));
+    if (target) copyTargetText(button, target);
+  });
+}
+
+function renderStartPaths(osKey) {
+  selectedOs = TARGET_START_PATHS[osKey] ? osKey : 'darwin';
+  const spec = TARGET_START_PATHS[selectedOs];
+
+  for (const btn of osButtons) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.os === selectedOs));
+  }
+
+  startPathsHint.textContent = spec.shortcut;
+  startPathsList.textContent = '';
+
+  for (const item of spec.paths) {
+    const li = document.createElement('li');
+    li.className = 'path-row';
+
+    const browserCol = document.createElement('div');
+    browserCol.className = 'path-browser';
+    const strong = document.createElement('strong');
+    strong.textContent = item.browser;
+    const note = document.createElement('span');
+    note.textContent = item.note;
+    browserCol.append(strong, note);
+
+    const code = document.createElement('code');
+    code.className = 'path-value';
+    code.id = `start-path-${item.id}`;
+    code.textContent = item.path;
+
+    const copyWrap = document.createElement('span');
+    copyWrap.className = 'copy';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'copy-button';
+    copyBtn.setAttribute('command', '--copy');
+    copyBtn.setAttribute('commandfor', code.id);
+    copyBtn.setAttribute('aria-label', `Copy ${item.browser} (${item.note}) path`);
+    copyBtn.innerHTML = COPY_SVG + CHECK_SVG;
+
+    const tip = document.createElement('span');
+    tip.className = 'copy-tip';
+    tip.setAttribute('role', 'status');
+
+    copyWrap.append(copyBtn, tip);
+    li.append(browserCol, code, copyWrap);
+    startPathsList.append(li);
+  }
+}
+
+for (const btn of osButtons) {
+  btn.addEventListener('click', () => renderStartPaths(btn.dataset.os));
+}
+renderStartPaths(selectedOs);
 
 function setStatus(text, isError = false) {
   statusMsg.textContent = text;
