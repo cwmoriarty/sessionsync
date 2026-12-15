@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Privacy Policy — SessionSync.app</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/icon-32.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="container">
+    <p><a href="./">← Back to SessionSync.app</a></p>
+    <article class="card">
+      <h1>Privacy Policy</h1>
+      <p class="muted">Last updated: December 14, 2026</p>
+
+      <h2>Local-Only Processing</h2>
+      <p>SessionSync runs entirely on your computer. Both the browser extension, the optional Native Messaging helper, and the web inspector on <code>sessionsync.app</code> parse browser session files locally in memory.</p>
+
+      <h2>No Data Collection or Network Uploads</h2>
+      <ul>
+        <li>SessionSync does not send your URLs, tab titles, profile paths, or session files to any server.</li>
+        <li>SessionSync does not include analytics, telemetry, crash reporting, or third-party tracking scripts.</li>
+        <li>The local profile scanner opens browser session files read-only and never modifies or writes to browser profiles.</li>
+      </ul>
+
+      <h2>Browser Permissions</h2>
+      <ul>
+        <li><code>tabs</code>: Opens recovered tabs and windows when you click Restore or Open.</li>
+        <li><code>sessions</code>: Reads recently closed tabs/windows and synced device tabs from your browser.</li>
+        <li><code>nativeMessaging</code>: Communicates locally over stdio with the optional SessionSync helper you install on your machine.</li>
+      </ul>
+
+      <h2>Contact</h2>
+      <p>Questions or issues can be opened on <a href="https://github.com/cwmoriarty/sessionsync">GitHub</a>.</p>
+    </article>
+  </main>
+</body>
+</html>

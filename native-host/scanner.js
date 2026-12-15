@@ -1,0 +1,249 @@
+/**
+ * Cross-platform browser profile scanner for macOS (darwin), Linux (linux), and Windows (win32).
+ * Strictly read-only: only lists and stats session/backup files without modifying profiles.
+ */
+
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+
+const CHROMIUM_FILE_RE = /^(Session|Tabs)_\d+$/;
+const FIREFOX_FILE_RE = /^(sessionstore|recovery|previous|upgrade).*\.jsonlz4$|^recovery\.baklz4$|^sessionstore\.js$/i;
+
+export function getBrowserRoots({
+  platform = process.platform,
+  homeDir = os.homedir(),
+  env = process.env,
+} = {}) {
+  const roots = [];
+
+  if (platform === 'darwin') {
+    const appSupport = path.join(homeDir, 'Library', 'Application Support');
+    roots.push(
+      { browser: 'Google Chrome', engine: 'chromium', dir: path.join(appSupport, 'Google', 'Chrome') },
+      { browser: 'Google Chrome Beta', engine: 'chromium', dir: path.join(appSupport, 'Google', 'Chrome Beta') },
+      { browser: 'Google Chrome Canary', engine: 'chromium', dir: path.join(appSupport, 'Google', 'Chrome Canary') },
+      { browser: 'Chromium', engine: 'chromium', dir: path.join(appSupport, 'Chromium') },
+      { browser: 'Brave', engine: 'chromium', dir: path.join(appSupport, 'BraveSoftware', 'Brave-Browser') },
+      { browser: 'Microsoft Edge', engine: 'chromium', dir: path.join(appSupport, 'Microsoft Edge') },
+      { browser: 'Arc', engine: 'chromium', dir: path.join(appSupport, 'Arc', 'User Data') },
+      { browser: 'Vivaldi', engine: 'chromium', dir: path.join(appSupport, 'Vivaldi') },
+      { browser: 'Firefox', engine: 'firefox', dir: path.join(appSupport, 'Firefox', 'Profiles') },
+      { browser: 'Zen Browser', engine: 'firefox', dir: path.join(appSupport, 'zen', 'Profiles') },
+      { browser: 'LibreWolf', engine: 'firefox', dir: path.join(appSupport, 'librewolf', 'Profiles') }
+    );
+  } else if (platform === 'linux') {
+    const configDir = env.XDG_CONFIG_HOME || path.join(homeDir, '.config');
+    roots.push(
+      { browser: 'Google Chrome', engine: 'chromium', dir: path.join(configDir, 'google-chrome') },
+      { browser: 'Google Chrome Beta', engine: 'chromium', dir: path.join(configDir, 'google-chrome-beta') },
+      { browser: 'Chromium', engine: 'chromium', dir: path.join(configDir, 'chromium') },
+      { browser: 'Brave', engine: 'chromium', dir: path.join(configDir, 'BraveSoftware', 'Brave-Browser') },
+      { browser: 'Microsoft Edge', engine: 'chromium', dir: path.join(configDir, 'microsoft-edge') },
+      { browser: 'Vivaldi', engine: 'chromium', dir: path.join(configDir, 'vivaldi') },
+      { browser: 'Firefox', engine: 'firefox', dir: path.join(homeDir, '.mozilla', 'firefox') },
+      { browser: 'Firefox (Snap)', engine: 'firefox', dir: path.join(homeDir, 'snap', 'firefox', 'common', '.mozilla', 'firefox') },
+      { browser: 'Firefox (Flatpak)', engine: 'firefox', dir: path.join(homeDir, '.var', 'app', 'org.mozilla.firefox', '.mozilla', 'firefox') },
+      { browser: 'LibreWolf', engine: 'firefox', dir: path.join(homeDir, '.librewolf') }
+    );
+  } else if (platform === 'win32') {
+    const localAppData = env.LOCALAPPDATA || path.join(homeDir, 'AppData', 'Local');
+    const appData = env.APPDATA || path.join(homeDir, 'AppData', 'Roaming');
+    roots.push(
+      { browser: 'Google Chrome', engine: 'chromium', dir: path.join(localAppData, 'Google', 'Chrome', 'User Data') },
+      { browser: 'Google Chrome Beta', engine: 'chromium', dir: path.join(localAppData, 'Google', 'Chrome Beta', 'User Data') },
+      { browser: 'Chromium', engine: 'chromium', dir: path.join(localAppData, 'Chromium', 'User Data') },
+      { browser: 'Brave', engine: 'chromium', dir: path.join(localAppData, 'BraveSoftware', 'Brave-Browser', 'User Data') },
+      { browser: 'Microsoft Edge', engine: 'chromium', dir: path.join(localAppData, 'Microsoft', 'Edge', 'User Data') },
+      { browser: 'Vivaldi', engine: 'chromium', dir: path.join(localAppData, 'Vivaldi', 'User Data') },
+      { browser: 'Firefox', engine: 'firefox', dir: path.join(appData, 'Mozilla', 'Firefox', 'Profiles') },
+      { browser: 'LibreWolf', engine: 'firefox', dir: path.join(appData, 'librewolf', 'Profiles') }
+    );
+  }
+
+  return roots;
+}
+
+async function safeReaddir(dir) {
+  try {
+    return await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+}
+
+async function safeStat(filePath) {
+  try {
+    return await fs.stat(filePath);
+  } catch {
+    return null;
+  }
+}
+
+async function readChromiumProfileName(profileDir, fallbackName) {
+  try {
+    const raw = await fs.readFile(path.join(profileDir, 'Preferences'), 'utf8');
+    const prefs = JSON.parse(raw);
+    const name = prefs?.profile?.name;
+    if (typeof name === 'string' && name.trim().length > 0 && name !== fallbackName) {
+      return `${name.trim()} (${fallbackName})`;
+    }
+  } catch {
+    // Ignore missing or unreadable Preferences
+  }
+  return fallbackName;
+}
+
+function classifyFormat(filename) {
+  if (filename.toLowerCase().endsWith('.jsonlz4') || filename.toLowerCase().endsWith('.baklz4')) {
+    return 'mozlz4';
+  }
+  if (filename.startsWith('Session_')) return 'snss-session';
+  if (filename.startsWith('Tabs_')) return 'snss-tabs';
+  if (filename.toLowerCase().endsWith('.js') || filename.toLowerCase().endsWith('.json')) {
+    return 'json';
+  }
+  return 'unknown';
+}
+
+async function scanChromiumRoot(root) {
+  const results = [];
+  const entries = await safeReaddir(root.dir);
+
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const profileDir = path.join(root.dir, entry.name);
+    const sessionsDir = path.join(profileDir, 'Sessions');
+    const sessionEntries = await safeReaddir(sessionsDir);
+    if (sessionEntries.length === 0) continue;
+
+    const profileLabel = await readChromiumProfileName(profileDir, entry.name);
+
+    for (const file of sessionEntries) {
+      if (!file.isFile() || !CHROMIUM_FILE_RE.test(file.name)) continue;
+      const fullPath = path.join(sessionsDir, file.name);
+      const stat = await safeStat(fullPath);
+      if (!stat || !stat.isFile() || stat.size === 0) continue;
+
+      results.push({
+        browser: root.browser,
+        engine: 'chromium',
+        profile: profileLabel,
+        name: file.name,
+        path: fullPath,
+        format: classifyFormat(file.name),
+        size: stat.size,
+        mtime: Math.floor(stat.mtimeMs),
+      });
+    }
+  }
+
+  return results;
+}
+
+async function scanFirefoxRoot(root) {
+  const results = [];
+  const entries = await safeReaddir(root.dir);
+
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const profileDir = path.join(root.dir, entry.name);
+    const candidateDirs = [profileDir, path.join(profileDir, 'sessionstore-backups')];
+
+    for (const dir of candidateDirs) {
+      const files = await safeReaddir(dir);
+      for (const file of files) {
+        if (!file.isFile() || !FIREFOX_FILE_RE.test(file.name)) continue;
+        const fullPath = path.join(dir, file.name);
+        const stat = await safeStat(fullPath);
+        if (!stat || !stat.isFile() || stat.size === 0) continue;
+
+        results.push({
+          browser: root.browser,
+          engine: 'firefox',
+          profile: entry.name,
+          name: dir.endsWith('sessionstore-backups') ? `sessionstore-backups/${file.name}` : file.name,
+          path: fullPath,
+          format: classifyFormat(file.name),
+          size: stat.size,
+          mtime: Math.floor(stat.mtimeMs),
+        });
+      }
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Recursively scan a custom backup directory (e.g. Time Machine or copied profile folder).
+ */
+export async function scanBackupDirectory(rootDir, maxDepth = 5) {
+  const results = [];
+
+  async function walk(dir, depth) {
+    if (depth > maxDepth) return;
+    const entries = await safeReaddir(dir);
+    for (const entry of entries) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'Cache') continue;
+        await walk(fullPath, depth + 1);
+      } else if (entry.isFile()) {
+        if (CHROMIUM_FILE_RE.test(entry.name) || FIREFOX_FILE_RE.test(entry.name)) {
+          const stat = await safeStat(fullPath);
+          if (!stat || stat.size === 0) continue;
+          const rel = path.relative(rootDir, fullPath);
+          const format = classifyFormat(entry.name);
+          results.push({
+            browser: 'Backup Folder',
+            engine: format === 'mozlz4' ? 'firefox' : 'chromium',
+            profile: path.dirname(rel) === '.' ? path.basename(rootDir) : path.dirname(rel),
+            name: entry.name,
+            path: fullPath,
+            format,
+            size: stat.size,
+            mtime: Math.floor(stat.mtimeMs),
+          });
+        }
+      }
+    }
+  }
+
+  await walk(rootDir, 0);
+  results.sort((a, b) => b.mtime - a.mtime);
+  return results;
+}
+
+/**
+ * Scan standard user profile directories (and optional custom backup directory) for session files.
+ */
+export async function scanProfiles(options = {}) {
+  const roots = getBrowserRoots(options);
+  const found = [];
+
+  for (const root of roots) {
+    if (root.engine === 'chromium') {
+      found.push(...(await scanChromiumRoot(root)));
+    } else if (root.engine === 'firefox') {
+      found.push(...(await scanFirefoxRoot(root)));
+    }
+  }
+
+  if (options.customDir) {
+    found.push(...(await scanBackupDirectory(options.customDir)));
+  }
+
+  // Deduplicate by resolved path and sort newest first
+  const seen = new Set();
+  const deduped = [];
+  for (const item of found) {
+    const key = path.resolve(item.path);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push({ ...item, id: key });
+  }
+
+  deduped.sort((a, b) => b.mtime - a.mtime);
+  return deduped;
+}

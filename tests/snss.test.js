@@ -1,0 +1,147 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildNavigationPickle,
+  buildSnssBuffer,
+  isSnss,
+  parseSessionBuffer,
+} from '../extension/parsers/index.js';
+
+function i32Pair(a, b) {
+  const buf = new Uint8Array(8);
+  const view = new DataView(buf.buffer);
+  view.setInt32(0, a, true);
+  view.setInt32(4, b, true);
+  return buf;
+}
+
+function tabPinnedPayload(tabId, pinned) {
+  const buf = new Uint8Array(5);
+  new DataView(buf.buffer).setInt32(0, tabId, true);
+  buf[4] = pinned ? 1 : 0;
+  return buf;
+}
+
+function closedPayload(id, unixMs) {
+  const buf = new Uint8Array(16);
+  const view = new DataView(buf.buffer);
+  view.setInt32(0, id, true);
+  const chromeMicros = BigInt(unixMs + 11644473600000) * 1000n;
+  view.setBigInt64(8, chromeMicros, true);
+  return buf;
+}
+
+test('SNSS Session_* parser reconstructs windows, tab order, pinned state, and closed tabs', () => {
+  const commands = [
+    // Window 100, Tab 10 (pinned, index 0)
+    { id: 0, payload: i32Pair(100, 10) },
+    { id: 2, payload: i32Pair(10, 0) },
+    { id: 12, payload: tabPinnedPayload(10, true) },
+    {
+      id: 6,
+      payload: buildNavigationPickle({
+        tabId: 10,
+        navIndex: 0,
+        url: 'https://old.example.com/',
+        title: 'Old Page',
+      }),
+    },
+    {
+      id: 6,
+      payload: buildNavigationPickle({
+        tabId: 10,
+        navIndex: 1,
+        url: 'https://sessionsync.app/',
+        title: 'SessionSync App',
+      }),
+    },
+    { id: 7, payload: i32Pair(10, 1) },
+
+    // Window 100, Tab 11 (index 1)
+    { id: 0, payload: i32Pair(100, 11) },
+    { id: 2, payload: i32Pair(11, 1) },
+    {
+      id: 6,
+      payload: buildNavigationPickle({
+        tabId: 11,
+        navIndex: 0,
+        url: 'https://github.com/cwmoriarty/sessionsync',
+        title: 'SessionSync Repo',
+      }),
+    },
+
+    // Closed tab 12 in Window 100
+    { id: 0, payload: i32Pair(100, 12) },
+    {
+      id: 6,
+      payload: buildNavigationPickle({
+        tabId: 12,
+        navIndex: 0,
+        url: 'https://example.org/closed',
+        title: 'Closed Tab',
+      }),
+    },
+    { id: 14, payload: closedPayload(12, 1734200000000) },
+  ];
+
+  const snss = buildSnssBuffer(commands, 3);
+  assert.equal(isSnss(snss), true);
+
+  const session = parseSessionBuffer(snss, { sourceName: 'Session_13378900000000000' });
+  assert.equal(session.format, 'snss-session');
+  assert.equal(session.windows.length, 1);
+  assert.equal(session.windows[0].tabs.length, 2);
+  assert.equal(session.windows[0].tabs[0].url, 'https://sessionsync.app/');
+  assert.equal(session.windows[0].tabs[0].title, 'SessionSync App');
+  assert.equal(session.windows[0].tabs[0].pinned, true);
+  assert.equal(session.windows[0].tabs[1].url, 'https://github.com/cwmoriarty/sessionsync');
+  assert.equal(session.closedTabs.length, 1);
+  assert.equal(session.closedTabs[0].url, 'https://example.org/closed');
+  assert.equal(session.closedTabs[0].closedAt, 1734200000000);
+});
+
+test('SNSS Tabs_* parser extracts restorable tabs even without filename hint', () => {
+  const commands = [
+    {
+      id: 1,
+      payload: buildNavigationPickle({
+        tabId: 42,
+        navIndex: 0,
+        url: 'https://milkweed.app/',
+        title: 'Milkweed',
+      }),
+    },
+    { id: 5, payload: tabPinnedPayload(42, false) },
+  ];
+
+  const snss = buildSnssBuffer(commands, 1);
+  const session = parseSessionBuffer(snss, { sourceName: 'copied-backup.bin' });
+  assert.equal(session.format, 'snss-tabs');
+  assert.equal(session.closedTabs.length, 1);
+  assert.equal(session.closedTabs[0].url, 'https://milkweed.app/');
+  assert.equal(session.closedTabs[0].title, 'Milkweed');
+});
+
+test('SNSS parser handles truncated trailing crash record gracefully', () => {
+  const valid = buildSnssBuffer([
+    { id: 0, payload: i32Pair(1, 5) },
+    {
+      id: 6,
+      payload: buildNavigationPickle({
+        tabId: 5,
+        navIndex: 0,
+        url: 'https://example.com/ok',
+        title: 'Survived Crash',
+      }),
+    },
+  ]);
+
+  // Append a truncated header claiming 500 bytes when only 3 remain
+  const truncated = new Uint8Array(valid.length + 5);
+  truncated.set(valid, 0);
+  new DataView(truncated.buffer).setUint16(valid.length, 500, true);
+
+  const session = parseSessionBuffer(truncated, { sourceName: 'Session_123' });
+  assert.equal(session.windows[0].tabs[0].url, 'https://example.com/ok');
+  assert.ok(session.warnings.length > 0);
+});

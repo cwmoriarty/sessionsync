@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "SessionSync",
+  "version": "0.1.0",
+  "description": "Inspect and recover browser tabs, windows, and sessions from local profiles, backup files, and live sync.",
+  "author": "cwmoriarty",
+  "homepage_url": "https://sessionsync.app",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "sessionsync@sessionsync.app",
+      "strict_min_version": "121.0"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "64": "icons/icon-64.png",
+    "128": "icons/icon-128.png"
+  },
+  "permissions": [
+    "tabs",
+    "sessions",
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Open SessionSync",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "64": "icons/icon-64.png",
+      "128": "icons/icon-128.png"
+    }
+  }
+}

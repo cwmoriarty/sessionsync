@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>SessionSync.app — Browser Session &amp; Tab Recovery</title>
+  <meta name="description" content="Inspect and recover tabs, windows, and sessions from local browser profiles (macOS, Linux, Windows), backup files, and live browser sync.">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/icon-32.png">
+  <link rel="apple-touch-icon" href="assets/icon-128.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="container">
+    <header class="hero">
+      <img class="hero-icon" src="assets/icon-128.png" alt="SessionSync icon" width="64" height="64">
+      <h1>SessionSync</h1>
+      <p>Search local browser profiles across macOS, Linux, and Windows—or drop a copied backup file—to inspect and recover tabs, windows, and sessions.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="https://github.com/cwmoriarty/sessionsync">View on GitHub</a>
+        <a class="btn" href="#inspector">Inspect a Backup File</a>
+        <a class="btn" href="#setup">Install Extension &amp; Helper</a>
+      </div>
+    </header>
+
+    <section id="inspector" class="card" aria-labelledby="inspector-heading">
+      <h2 id="inspector-heading">Local Backup File Inspector</h2>
+      <p class="muted">Drop a copied Firefox (<code>.jsonlz4</code>, <code>.baklz4</code>), Chrome/Chromium (<code>Session_*</code>, <code>Tabs_*</code>), or JSON session file here. Parsing runs entirely in your browser—nothing is uploaded.</p>
+
+      <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Drop a session file or choose one from disk">
+        <p><strong>Drop a session file here</strong></p>
+        <p class="muted">Supports Firefox <code>sessionstore.jsonlz4</code> / <code>recovery.jsonlz4</code> and Chrome/Brave/Edge/Arc <code>Session_*</code> / <code>Tabs_*</code></p>
+        <input id="file-input" type="file" hidden>
+        <button id="browse-btn" type="button" class="btn btn-primary btn-sm">Choose File</button>
+      </div>
+
+      <div id="status-msg" class="status-msg" role="status" hidden></div>
+
+      <div id="inspector-controls" class="inspector-bar" hidden>
+        <input id="search-input" type="search" placeholder="Filter tabs by title or URL…" aria-label="Filter tabs">
+        <button id="export-md-btn" type="button" class="btn btn-sm">Export Markdown</button>
+        <button id="export-json-btn" type="button" class="btn btn-sm">Export JSON</button>
+      </div>
+
+      <div id="results" class="accordion"></div>
+    </section>
+
+    <section id="setup" class="card" aria-labelledby="setup-heading">
+      <h2 id="setup-heading">Browser Extension + Local Profile Scanner</h2>
+      <p>Browser extensions cannot read profile folders on disk directly. SessionSync pairs a Manifest V3 extension with a small read-only local helper (Native Messaging) that scans your user profile directories on macOS, Linux, and Windows.</p>
+
+      <ol>
+        <li>Clone <a href="https://github.com/cwmoriarty/sessionsync"><code>cwmoriarty/sessionsync</code></a> and load the <code>extension/</code> folder as an unpacked extension in Chrome, Edge, Brave, or Arc (<code>chrome://extensions</code> → Developer mode → Load unpacked).</li>
+        <li>Copy your extension ID from <code>chrome://extensions</code> and register the local helper:</li>
+      </ol>
+
+      <pre><code># macOS / Linux
+./native-host/install.sh --chrome-id &lt;extension-id&gt;
+
+# Windows (PowerShell)
+.\native-host\install.ps1 -ChromeId &lt;extension-id&gt;</code></pre>
+
+      <p class="muted">You can also use the extension without the helper by dragging and dropping copied backup files or viewing live <code>chrome.sessions</code> (recently closed tabs and synced devices).</p>
+    </section>
+
+    <section class="card" aria-labelledby="paths-heading">
+      <h2 id="paths-heading">Scanned Profile Locations</h2>
+      <p class="muted">The local helper opens files read-only and never modifies browser profiles.</p>
+      <table>
+        <thead>
+          <tr>
+            <th>OS</th>
+            <th>Chromium (Chrome, Brave, Edge, Arc, Vivaldi)</th>
+            <th>Firefox (and forks)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>macOS</strong></td>
+            <td><code>~/Library/Application Support/.../*/Sessions/</code></td>
+            <td><code>~/Library/Application Support/Firefox/Profiles/*/</code></td>
+          </tr>
+          <tr>
+            <td><strong>Linux</strong></td>
+            <td><code>~/.config/.../*/Sessions/</code></td>
+            <td><code>~/.mozilla/firefox/*/</code> (plus Snap &amp; Flatpak)</td>
+          </tr>
+          <tr>
+            <td><strong>Windows</strong></td>
+            <td><code>%LOCALAPPDATA%\...\User Data\*\Sessions\</code></td>
+            <td><code>%APPDATA%\Mozilla\Firefox\Profiles\*\</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      <span>SessionSync · Local-only browser session recovery</span>
+      <nav aria-label="Footer">
+        <a href="privacy.html">Privacy</a>
+        <a href="https://github.com/cwmoriarty/sessionsync">GitHub</a>
+        <a href="https://cwmoriarty.com">cwmoriarty.com</a>
+      </nav>
+    </footer>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

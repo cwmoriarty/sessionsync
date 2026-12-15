@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>SessionSync — Session &amp; Tab Recovery</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
+  <link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Session sources">
+      <header class="brand">
+        <img src="icons/icon-32.png" alt="" width="28" height="28">
+        <div>
+          <h1>SessionSync</h1>
+          <p class="subtitle">Local session &amp; tab recovery</p>
+        </div>
+      </header>
+
+      <section class="source-group" aria-labelledby="heading-backup">
+        <h2 id="heading-backup">Backup Files</h2>
+        <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Drop session files here or browse">
+          <p class="drop-title">Drop session files here</p>
+          <p class="drop-hint"><code>.jsonlz4</code>, <code>Session_*</code>, <code>Tabs_*</code>, or <code>.json</code></p>
+          <input id="file-input" type="file" multiple hidden>
+          <button id="browse-btn" type="button" class="btn btn-secondary btn-sm">Choose Files</button>
+        </div>
+        <ul id="dropped-list" class="source-list"></ul>
+      </section>
+
+      <section class="source-group" aria-labelledby="heading-local">
+        <div class="section-head">
+          <h2 id="heading-local">Local Profiles</h2>
+          <button id="rescan-btn" type="button" class="btn-link">Rescan</button>
+        </div>
+        <div class="custom-dir-row">
+          <input id="custom-dir-input" type="text" placeholder="Optional backup folder path..." aria-label="Custom backup folder path">
+          <button id="scan-dir-btn" type="button" class="btn btn-secondary btn-sm">Scan</button>
+        </div>
+        <div id="host-status" class="host-status">Checking local helper…</div>
+        <ul id="local-list" class="source-list"></ul>
+      </section>
+
+      <section class="source-group" aria-labelledby="heading-live">
+        <div class="section-head">
+          <h2 id="heading-live">Live &amp; Synced</h2>
+          <button id="refresh-live-btn" type="button" class="btn-link">Refresh</button>
+        </div>
+        <ul id="live-list" class="source-list"></ul>
+      </section>
+    </aside>
+
+    <main class="main-pane">
+      <header class="toolbar">
+        <div class="search-wrap">
+          <input id="search-input" type="search" placeholder="Filter tabs by title or URL…" aria-label="Filter tabs">
+        </div>
+        <div class="toolbar-actions">
+          <button id="toggle-all-btn" type="button" class="btn btn-secondary" aria-expanded="true" hidden>
+            <span class="expand">Expand all</span>
+            <span class="collapse">Collapse all</span>
+          </button>
+          <button id="restore-selected-btn" type="button" class="btn btn-primary" disabled>Restore Selected (0)</button>
+          <button id="restore-selected-win-btn" type="button" class="btn btn-secondary" disabled>Open in New Window</button>
+          <button id="export-md-btn" type="button" class="btn btn-secondary" disabled>Export MD</button>
+          <button id="export-json-btn" type="button" class="btn btn-secondary" disabled>Export JSON</button>
+        </div>
+      </header>
+
+      <div id="status-banner" class="status-banner" role="status" aria-live="polite" hidden></div>
+
+      <section id="session-header" class="session-header" hidden>
+        <div>
+          <h2 id="session-title"></h2>
+          <p id="session-meta" class="muted"></p>
+        </div>
+        <div class="session-header-actions">
+          <button id="select-all-btn" type="button" class="btn btn-secondary btn-sm">Select Visible</button>
+          <button id="clear-selection-btn" type="button" class="btn btn-secondary btn-sm">Clear</button>
+        </div>
+      </section>
+
+      <div id="warnings-box" class="warnings-box" hidden></div>
+
+      <div id="empty-state" class="empty-state">
+        <h2>Inspect or recover a browser session</h2>
+        <p>Select a local profile file on the left, browse live/synced tabs, or drop a copied backup file from Firefox, Chrome, Brave, Edge, or Arc.</p>
+        <p class="muted">Everything runs locally on your computer. No session data leaves your device.</p>
+      </div>
+
+      <section id="windows-container" class="accordion" aria-label="Recovered windows and tabs"></section>
+    </main>
+  </div>
+
+  <script type="module" src="viewer.js"></script>
+</body>
+</html>
