@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "description": "Local-first browser extension and cross-platform helper to inspect and recover tabs, windows, and sessions from browser profiles, backups, and live sync.",
   "type": "module",
+  "bin": {
+    "sessionsync": "./bin/sessionsync.js"
+  },
   "scripts": {
     "test": "node --test tests/*.test.js",
     "build:icons": "node scripts/generate-icons.mjs",

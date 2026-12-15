@@ -24,16 +24,40 @@ Website & local backup inspector: **[sessionsync.app](https://sessionsync.app)**
 
 ## Setup
 
-### 1. Load the Extension
+### Homebrew (macOS and Linux)
 
-1. Open `chrome://extensions` (or Edge/Brave/Arc extensions page).
-2. Enable **Developer mode**.
-3. Click **Load unpacked** and select the `extension/` directory.
-4. Copy the generated extension ID.
+```bash
+brew install cwmoriarty/tap/sessionsync
+```
 
-### 2. Install the Local Profile Scanner (Optional)
+> If Homebrew says `Refusing to load formula ... from untrusted tap`, trust the tap once, then install again:
+> ```bash
+> brew trust cwmoriarty/tap
+> ```
+
+1. Open the installed extension directory:
+   ```bash
+   open "$(sessionsync extension-path)"   # macOS
+   sessionsync extension-path             # Linux
+   ```
+2. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and pick that `extension/` folder.
+3. Copy the extension ID and register the local profile scanner:
+   ```bash
+   sessionsync install-host --chrome-id <your-extension-id>
+   ```
+
+You can also use the CLI directly:
+```bash
+sessionsync scan
+sessionsync dump <session-file> --markdown
+```
+
+### From Source / Windows
 
 Requires Node.js 18+.
+
+1. Open `chrome://extensions` (or Edge/Brave/Arc extensions page), enable **Developer mode**, click **Load unpacked**, and select `extension/`.
+2. Copy the extension ID and register the local helper:
 
 **macOS / Linux:**
 ```bash
@@ -47,7 +71,8 @@ Requires Node.js 18+.
 
 To remove the native messaging registration on macOS/Linux:
 ```bash
-./native-host/uninstall.sh
+sessionsync uninstall-host
+# or: ./native-host/uninstall.sh
 ```
 
 ## Development & Tests

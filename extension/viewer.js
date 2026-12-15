@@ -386,9 +386,9 @@ async function scanLocalProfiles(customDir = '') {
     els.hostStatus.textContent = '';
 
     const msg = document.createElement('div');
-    msg.textContent = 'Local helper not connected. Run the installer once to scan browser profiles automatically:';
+    msg.textContent = 'Local helper not connected. Install with Homebrew (brew install cwmoriarty/tap/sessionsync) and run once:';
     const pre = document.createElement('pre');
-    pre.textContent = `./native-host/install.sh --chrome-id ${extId}`;
+    pre.textContent = `sessionsync install-host --chrome-id ${extId}`;
     els.hostStatus.append(msg, pre);
     els.localList.textContent = '';
     return;

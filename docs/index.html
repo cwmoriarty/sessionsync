@@ -62,13 +62,40 @@
 
     <section id="setup" class="card" aria-labelledby="setup-heading">
       <h2 id="setup-heading">Browser Extension + Local Profile Scanner</h2>
-      <p>Browser extensions cannot read profile folders on disk directly. SessionSync pairs a Manifest V3 extension with a small read-only local helper (Native Messaging) that scans your user profile directories on macOS, Linux, and Windows.</p>
+      <p>Browser extensions cannot read profile folders on disk directly. SessionSync pairs a Manifest V3 extension with a read-only local helper and CLI that scans your user profile directories on macOS, Linux, and Windows.</p>
+
+      <h3>Homebrew (macOS &amp; Linux)</h3>
+      <div class="code-block">
+        <pre><code id="brew-install-cmd">brew install cwmoriarty/tap/sessionsync</code></pre>
+        <span class="copy">
+          <button type="button" class="copy-button" command="--copy" commandfor="brew-install-cmd" aria-label="Copy Homebrew install command">
+            <svg class="icon-copy" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <svg class="icon-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+          </button>
+          <span class="copy-tip" role="status"></span>
+        </span>
+      </div>
 
       <ol>
-        <li>Clone <a href="https://github.com/cwmoriarty/sessionsync"><code>cwmoriarty/sessionsync</code></a> and load the <code>extension/</code> folder as an unpacked extension in Chrome, Edge, Brave, or Arc (<code>chrome://extensions</code> → Developer mode → Load unpacked).</li>
+        <li>Open the bundled extension folder with <code>open "$(sessionsync extension-path)"</code> (or run <code>sessionsync extension-path</code> on Linux) and load it unpacked at <code>chrome://extensions</code> (Developer mode → Load unpacked).</li>
         <li>Copy your extension ID from <code>chrome://extensions</code> and register the local helper:</li>
       </ol>
 
+      <div class="code-block">
+        <pre><code id="brew-register-cmd">sessionsync install-host --chrome-id &lt;extension-id&gt;</code></pre>
+        <span class="copy">
+          <button type="button" class="copy-button" command="--copy" commandfor="brew-register-cmd" aria-label="Copy helper registration command">
+            <svg class="icon-copy" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <svg class="icon-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+          </button>
+          <span class="copy-tip" role="status"></span>
+        </span>
+      </div>
+
+      <p class="muted">You can also scan or dump sessions directly from the terminal with <code>sessionsync scan</code> and <code>sessionsync dump &lt;file&gt; --markdown</code>.</p>
+
+      <h3>From Source / Windows</h3>
+      <p class="muted">Clone <a href="https://github.com/cwmoriarty/sessionsync"><code>cwmoriarty/sessionsync</code></a>, load <code>extension/</code> unpacked, then register the helper:</p>
       <pre><code># macOS / Linux
 ./native-host/install.sh --chrome-id &lt;extension-id&gt;
 

@@ -202,6 +202,27 @@ pre {
   font-size: 1.2rem;
 }
 
+.card h3 {
+  margin: 1.15rem 0 0.45rem;
+  font-size: 0.96rem;
+}
+
+.code-block {
+  position: relative;
+  margin: 0.5rem 0 0.85rem;
+}
+
+.code-block pre {
+  margin: 0;
+  padding-inline-end: 48px;
+}
+
+.code-block .copy {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+}
+
 .muted {
   color: var(--muted);
   font-size: 0.93rem;
