@@ -1,7 +1,8 @@
-import { parseSessionBuffer, sessionToMarkdown } from './parsers/index.js';
+import { parseSessionBuffer, sessionToMarkdown, diffSessions } from './parsers/index.js';
 import { TARGET_START_PATHS, detectClientOs } from './parsers/paths.js';
 
 let currentSession = null;
+let diffResult = null;
 let selectedOs = detectClientOs();
 let lastCopyMessage = '';
 const copyTimers = new WeakMap();
@@ -12,6 +13,9 @@ const browseBtn = document.getElementById('browse-btn');
 const statusMsg = document.getElementById('status-msg');
 const controls = document.getElementById('inspector-controls');
 const searchInput = document.getElementById('search-input');
+const diffFileInput = document.getElementById('diff-file-input');
+const diffFileBtn = document.getElementById('diff-file-btn');
+const clearDiffBtn = document.getElementById('clear-diff-btn');
 const exportMdBtn = document.getElementById('export-md-btn');
 const exportJsonBtn = document.getElementById('export-json-btn');
 const results = document.getElementById('results');
@@ -177,12 +181,17 @@ function getGroups(session) {
   return groups;
 }
 
+function getDisplaySession() {
+  return diffResult ? diffResult.missingSession : currentSession;
+}
+
 function render() {
   results.textContent = '';
-  if (!currentSession) return;
+  const active = getDisplaySession();
+  if (!active) return;
 
   const q = searchInput.value.trim().toLowerCase();
-  const groups = getGroups(currentSession);
+  const groups = getGroups(active);
   let shown = 0;
 
   for (const group of groups) {
@@ -221,6 +230,12 @@ function render() {
       const title = document.createElement('span');
       title.className = 'tab-title';
       title.textContent = tab.title || tab.url;
+      if (tab.group) {
+        const pill = document.createElement('span');
+        pill.className = `group-pill group-color-${tab.group.color || 'grey'}`;
+        pill.textContent = tab.group.title || 'Group';
+        title.append(pill);
+      }
 
       const link = document.createElement('a');
       link.className = 'tab-url';
@@ -242,7 +257,11 @@ function render() {
   if (shown === 0) {
     const p = document.createElement('p');
     p.className = 'muted';
-    p.textContent = q ? 'No tabs match your search.' : 'No tabs found in this file.';
+    p.textContent = q
+      ? 'No tabs match your search.'
+      : diffResult
+        ? 'No missing tabs — every tab in this file is already in the comparison file.'
+        : 'No tabs found in this file.';
     results.append(p);
   }
 }
@@ -252,6 +271,8 @@ async function loadFile(file) {
   try {
     const buf = await file.arrayBuffer();
     currentSession = parseSessionBuffer(new Uint8Array(buf), { sourceName: file.name });
+    diffResult = null;
+    clearDiffBtn.hidden = true;
     controls.hidden = false;
     searchInput.value = '';
     const warn = currentSession.warnings?.length ? ` Note: ${currentSession.warnings.join(' ')}` : '';
@@ -261,9 +282,28 @@ async function loadFile(file) {
     render();
   } catch (err) {
     currentSession = null;
+    diffResult = null;
+    clearDiffBtn.hidden = true;
     controls.hidden = true;
     results.textContent = '';
     setStatus(`Could not parse ${file.name}: ${err.message}`, true);
+  }
+}
+
+async function loadDiffBaselineFile(file) {
+  if (!file || !currentSession) return;
+  try {
+    const buf = await file.arrayBuffer();
+    const baseline = parseSessionBuffer(new Uint8Array(buf), { sourceName: file.name });
+    diffResult = diffSessions(currentSession, baseline);
+    clearDiffBtn.hidden = false;
+    const dupNote = diffResult.missingDuplicates > 0 ? `, ${diffResult.missingDuplicates} duplicate(s) removed` : '';
+    setStatus(
+      `Diff complete: ${diffResult.missingTabs.length} missing tab(s) from ${currentSession.sourceName} not in ${baseline.sourceName} (${diffResult.sharedTabs.length} shared${dupNote}).`
+    );
+    render();
+  } catch (err) {
+    setStatus(`Could not parse comparison file ${file.name}: ${err.message}`, true);
   }
 }
 
@@ -303,11 +343,28 @@ fileInput.addEventListener('change', async () => {
   fileInput.value = '';
 });
 searchInput.addEventListener('input', render);
+diffFileBtn.addEventListener('click', () => diffFileInput.click());
+diffFileInput.addEventListener('change', async () => {
+  await loadDiffBaselineFile(diffFileInput.files?.[0]);
+  diffFileInput.value = '';
+});
+clearDiffBtn.addEventListener('click', () => {
+  diffResult = null;
+  clearDiffBtn.hidden = true;
+  if (currentSession) {
+    setStatus(
+      `Showing all ${currentSession.stats.totalUrls} tab(s) from ${currentSession.sourceName}.`
+    );
+  }
+  render();
+});
 exportMdBtn.addEventListener('click', () => {
-  if (!currentSession) return;
-  downloadFile('sessionsync-export.md', sessionToMarkdown(currentSession), 'text/markdown;charset=utf-8');
+  const active = getDisplaySession();
+  if (!active) return;
+  downloadFile('sessionsync-export.md', sessionToMarkdown(active), 'text/markdown;charset=utf-8');
 });
 exportJsonBtn.addEventListener('click', () => {
-  if (!currentSession) return;
-  downloadFile('sessionsync-export.json', JSON.stringify(currentSession, null, 2), 'application/json;charset=utf-8');
+  const active = getDisplaySession();
+  if (!active) return;
+  downloadFile('sessionsync-export.json', JSON.stringify(active, null, 2), 'application/json;charset=utf-8');
 });

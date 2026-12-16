@@ -25,11 +25,11 @@
 
     <section id="inspector" class="card" aria-labelledby="inspector-heading">
       <h2 id="inspector-heading">Local Backup File Inspector</h2>
-      <p class="muted">Drop a copied Firefox (<code>.jsonlz4</code>, <code>.baklz4</code>), Chrome/Chromium (<code>Session_*</code>, <code>Tabs_*</code>), or JSON session file here. Parsing runs entirely in your browser—nothing is uploaded.</p>
+      <p class="muted">Drop a copied Firefox (<code>.jsonlz4</code>, <code>.baklz4</code>), Chrome/Chromium (<code>Session_*</code>, <code>Tabs_*</code>), Safari (<code>LastSession.plist</code>, <code>CloudTabs.db</code>), or JSON session file here. Parsing runs entirely in your browser—nothing is uploaded.</p>
 
       <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Drop a session file or choose one from disk">
         <p><strong>Drop a session file here</strong></p>
-        <p class="muted">Supports Firefox <code>sessionstore.jsonlz4</code> / <code>recovery.jsonlz4</code> and Chrome/Brave/Edge/Arc <code>Session_*</code> / <code>Tabs_*</code></p>
+        <p class="muted">Supports Firefox <code>sessionstore.jsonlz4</code>, Chrome/Brave/Edge/Arc <code>Session_*</code> / <code>Tabs_*</code> (with Tab Groups), and Safari <code>LastSession.plist</code> / <code>CloudTabs.db</code></p>
         <input id="file-input" type="file" hidden>
         <button id="browse-btn" type="button" class="btn btn-primary btn-sm">Choose File</button>
       </div>
@@ -53,6 +53,9 @@
 
       <div id="inspector-controls" class="inspector-bar" hidden>
         <input id="search-input" type="search" placeholder="Filter tabs by title or URL…" aria-label="Filter tabs">
+        <input id="diff-file-input" type="file" hidden>
+        <button id="diff-file-btn" type="button" class="btn btn-sm">Compare vs. 2nd File</button>
+        <button id="clear-diff-btn" type="button" class="btn btn-sm" hidden>Clear Diff</button>
         <button id="export-md-btn" type="button" class="btn btn-sm">Export Markdown</button>
         <button id="export-json-btn" type="button" class="btn btn-sm">Export JSON</button>
       </div>
@@ -92,7 +95,10 @@
         </span>
       </div>
 
-      <p class="muted">You can also scan or dump sessions directly from the terminal with <code>sessionsync scan</code> and <code>sessionsync dump &lt;file&gt; --markdown</code>.</p>
+      <p class="muted">You can also scan, dump, or diff sessions directly from the terminal with <code>sessionsync scan</code>, <code>sessionsync dump &lt;file&gt; --markdown</code>, and <code>sessionsync diff &lt;backup&gt; &lt;current&gt;</code>.</p>
+
+      <h3>Pre-Built Extension Packages</h3>
+      <p class="muted">Download ready-to-load packages from <a href="https://github.com/cwmoriarty/sessionsync/releases/latest">GitHub Releases</a>: <code>sessionsync-chrome-*.zip</code> (Chrome, Brave, Edge, Arc) and <code>sessionsync-firefox-*.xpi</code> (Firefox).</p>
 
       <h3>From Source / Windows</h3>
       <p class="muted">Clone <a href="https://github.com/cwmoriarty/sessionsync"><code>cwmoriarty/sessionsync</code></a>, load <code>extension/</code> unpacked, then register the helper:</p>
@@ -120,7 +126,7 @@
           <tr>
             <td><strong>macOS</strong></td>
             <td><code>~/Library/Application Support/.../*/Sessions/</code></td>
-            <td><code>~/Library/Application Support/Firefox/Profiles/*/</code></td>
+            <td><code>~/Library/Application Support/Firefox/Profiles/*/</code><br><code>~/Library/Safari/</code> (<code>LastSession.plist</code>, <code>CloudTabs.db</code>)</td>
           </tr>
           <tr>
             <td><strong>Linux</strong></td>

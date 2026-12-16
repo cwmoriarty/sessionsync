@@ -15,11 +15,12 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { scanProfiles } from '../native-host/scanner.js';
-import { parseSessionBuffer, sessionToMarkdown } from '../extension/parsers/index.js';
+import { parseSessionBuffer, sessionToMarkdown, diffSessions } from '../extension/parsers/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
 const HOST_NAME = 'com.sessionsync.host';
+const DEFAULT_CHROME_ID = process.env.SESSIONSYNC_CHROME_ID || '';
 const DEFAULT_FIREFOX_ID = 'sessionsync@sessionsync.app';
 
 async function getVersion() {
@@ -33,6 +34,7 @@ function printHelp() {
 Usage:
   sessionsync scan [--dir <backup-folder>] [--json]
   sessionsync dump <session-file> [--json | --markdown]
+  sessionsync diff <backup-file> <current-file> [--json | --markdown]
   sessionsync install-host [--chrome-id <extension-id>] [--firefox-id <gecko-id>]
   sessionsync uninstall-host
   sessionsync extension-path
@@ -150,6 +152,42 @@ async function cmdDump(args) {
   }
 }
 
+async function cmdDiff(args) {
+  const asJson = args.includes('--json');
+  const asMd = args.includes('--markdown') || args.includes('--md');
+  const positional = args.filter((a) => !a.startsWith('-'));
+  if (positional.length < 2) {
+    console.error('Usage: sessionsync diff <backup-file> <current-file> [--json | --markdown]');
+    process.exitCode = 1;
+    return;
+  }
+
+  const [backupPath, currentPath] = positional.map((p) => path.resolve(p));
+  const [backupBuf, currentBuf] = await Promise.all([fs.readFile(backupPath), fs.readFile(currentPath)]);
+  const backup = parseSessionBuffer(backupBuf, { sourceName: path.basename(backupPath) });
+  const current = parseSessionBuffer(currentBuf, { sourceName: path.basename(currentPath) });
+  const diff = diffSessions(backup, current);
+
+  if (asJson) {
+    console.log(JSON.stringify(diff, null, 2));
+    return;
+  }
+  if (asMd) {
+    console.log(sessionToMarkdown(diff.missingSession));
+    return;
+  }
+
+  console.log(
+    `Missing from ${diff.baselineName}: ${diff.missingTabs.length} unique tab(s) (${diff.sharedTabs.length} already present, ${diff.missingDuplicates} duplicate(s) skipped)`
+  );
+  for (const win of diff.missingSession.windows) {
+    console.log(`\n## ${win.title} (${win.tabs.length})`);
+    for (const tab of win.tabs) {
+      console.log(`  - ${tab.title}\n    ${tab.url}`);
+    }
+  }
+}
+
 async function cmdInstallHost(args) {
   const dirs = getNativeHostDirs();
   if (!dirs) {
@@ -158,7 +196,7 @@ async function cmdInstallHost(args) {
     return;
   }
 
-  const chromeId = getFlagValue(args, '--chrome-id');
+  const chromeId = getFlagValue(args, '--chrome-id') || DEFAULT_CHROME_ID;
   const firefoxId = getFlagValue(args, '--firefox-id') || DEFAULT_FIREFOX_ID;
   const hostJs = path.join(ROOT_DIR, 'native-host', 'host.js');
 
@@ -265,6 +303,11 @@ async function main() {
 
   if (cmd === 'dump') {
     await cmdDump(args.slice(1));
+    return;
+  }
+
+  if (cmd === 'diff') {
+    await cmdDiff(args.slice(1));
     return;
   }
 

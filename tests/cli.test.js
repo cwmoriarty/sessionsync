@@ -46,6 +46,13 @@ test('sessionsync CLI dumps a mozLz4 session file to JSON and Markdown', async (
 
     const mdOut = await execFileAsync(process.execPath, [CLI_PATH, 'dump', filePath, '--markdown']);
     assert.match(mdOut.stdout, /\[SessionSync\]\(https:\/\/sessionsync\.app\/\)/);
+
+    const currentPath = path.join(tmpDir, 'current.json');
+    await fs.writeFile(currentPath, JSON.stringify([{ url: 'https://other.example.com/', title: 'Other' }]));
+    const diffOut = await execFileAsync(process.execPath, [CLI_PATH, 'diff', filePath, currentPath, '--json']);
+    const diffParsed = JSON.parse(diffOut.stdout);
+    assert.equal(diffParsed.missingTabs.length, 1);
+    assert.equal(diffParsed.missingTabs[0].url, 'https://sessionsync.app/');
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true });
   }

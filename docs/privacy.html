@@ -13,23 +13,26 @@
     <p><a href="./">← Back to SessionSync.app</a></p>
     <article class="card">
       <h1>Privacy Policy</h1>
-      <p class="muted">Last updated: December 14, 2026</p>
+      <p class="muted">Last updated: December 16, 2026</p>
 
       <h2>Local-Only Processing</h2>
-      <p>SessionSync runs entirely on your computer. Both the browser extension, the optional Native Messaging helper, and the web inspector on <code>sessionsync.app</code> parse browser session files locally in memory.</p>
+      <p>SessionSync runs locally on your computer. The browser extension, the optional Native Messaging helper, the CLI, and the web inspector on <code>sessionsync.app</code> parse browser session files locally in memory.</p>
 
-      <h2>No Data Collection or Network Uploads</h2>
+      <h2>No Data Collection or Tracking</h2>
       <ul>
-        <li>SessionSync does not send your URLs, tab titles, profile paths, or session files to any server.</li>
+        <li>SessionSync does not collect, store on remote servers, or sell your URLs, tab titles, profile paths, or session files.</li>
         <li>SessionSync does not include analytics, telemetry, crash reporting, or third-party tracking scripts.</li>
-        <li>The local profile scanner opens browser session files read-only and never modifies or writes to browser profiles.</li>
+        <li>The local profile scanner opens browser session files read-only and never modifies browser profiles.</li>
+        <li>If you choose to use the optional Mozilla Cloud Sync panel, your browser connects directly to Mozilla's Sync servers (<code>*.services.mozilla.com</code>) and decrypts your synced tabs locally. Credentials are kept only in memory for that tab and are never saved to disk or sent anywhere else.</li>
       </ul>
 
       <h2>Browser Permissions</h2>
       <ul>
-        <li><code>tabs</code>: Opens recovered tabs and windows when you click Restore or Open.</li>
+        <li><code>tabs</code>: Reads open tabs when you run a diff against currently open tabs, and opens recovered tabs and windows when you click Restore or Open.</li>
+        <li><code>tabGroups</code>: Restores Chrome tab group titles, colors, and collapsed states when reopening grouped windows.</li>
         <li><code>sessions</code>: Reads recently closed tabs/windows and synced device tabs from your browser.</li>
         <li><code>nativeMessaging</code>: Communicates locally over stdio with the optional SessionSync helper you install on your machine.</li>
+        <li><code>https://*.services.mozilla.com/*</code> (optional): Requested only when you submit the Mozilla Cloud Sync form to fetch your encrypted Firefox Sync tabs directly from Mozilla.</li>
       </ul>
 
       <h2>Contact</h2>

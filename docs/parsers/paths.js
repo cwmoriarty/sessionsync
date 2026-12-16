@@ -21,6 +21,12 @@ export const TARGET_START_PATHS = {
         path: '~/Library/Application Support/Google/Chrome',
       },
       {
+        id: 'mac-safari',
+        browser: 'Safari',
+        note: 'LastSession.plist & CloudTabs.db',
+        path: '~/Library/Safari',
+      },
+      {
         id: 'mac-firefox',
         browser: 'Firefox',
         note: 'Profiles (open sessionstore-backups/)',

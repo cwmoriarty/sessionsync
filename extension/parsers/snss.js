@@ -7,6 +7,18 @@
 const SNSS_MAGIC = 0x53534e53; // "SNSS" in little-endian
 const WINDOWS_EPOCH_OFFSET_MS = 11644473600000;
 
+export const CHROME_GROUP_COLORS = [
+  'grey',
+  'blue',
+  'red',
+  'yellow',
+  'green',
+  'pink',
+  'purple',
+  'cyan',
+  'orange',
+];
+
 export function isSnss(bytes) {
   if (!bytes || bytes.length < 8) return false;
   return (
@@ -66,6 +78,18 @@ class PickleReader {
     return val;
   }
 
+  readBigUint64() {
+    if (this.offset + 8 > this.end) return null;
+    const val = this.view.getBigUint64(this.offset, true);
+    this.offset += 8;
+    return val;
+  }
+
+  readBool() {
+    const val = this.readInt32();
+    return val === null ? null : val !== 0;
+  }
+
   readString() {
     const len = this.readUint32();
     if (len === null || len > this.remaining()) return null;
@@ -83,6 +107,56 @@ class PickleReader {
     this.offset += align4(byteLen);
     return new TextDecoder('utf-16le', { fatal: false }).decode(slice);
   }
+}
+
+function parseTabGroupMetadata2Pickle(payload) {
+  const reader = new PickleReader(payload);
+  if (!reader.valid) return null;
+  const high = reader.readBigUint64();
+  const low = reader.readBigUint64();
+  const title = reader.readString16();
+  const colorIdx = reader.readInt32();
+  const collapsed = reader.readBool();
+
+  if (high === null || low === null) return null;
+  const token = `${high.toString(16).padStart(16, '0')}-${low.toString(16).padStart(16, '0')}`;
+  return {
+    id: token,
+    title: typeof title === 'string' ? title : '',
+    color: CHROME_GROUP_COLORS[colorIdx] || 'grey',
+    collapsed: Boolean(collapsed),
+  };
+}
+
+function readBigUint64LE(bytes, offset) {
+  if (offset + 8 > bytes.length) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return view.getBigUint64(offset, true);
+}
+
+function parseSetTabGroupPayload(payload) {
+  // Chromium SetTabGroupPayload layouts (64-bit aligned):
+  // Layout A (24+ bytes): int32 tab_id (0..3), int32/bool has_group (4..7), uint64 high (8..15), uint64 low (16..23)
+  // Layout B (25+ bytes): int32 tab_id (0..3), pad (4..7), uint64 high (8..15), uint64 low (16..23), uint8 has_group (24)
+  if (payload.length < 24) return null;
+  const tabId = readInt32LE(payload, 0);
+  const high = readBigUint64LE(payload, 8);
+  const low = readBigUint64LE(payload, 16);
+  if (tabId === null || high === null || low === null) return null;
+
+  const isZeroToken = high === 0n && low === 0n;
+  let hasGroup = !isZeroToken;
+  if (payload.length >= 25 && payload[4] === 0 && payload[5] === 0 && payload[6] === 0 && payload[7] === 0) {
+    hasGroup = payload[24] !== 0 && !isZeroToken;
+  } else if (payload.length === 24) {
+    const flag = readInt32LE(payload, 4);
+    if (flag === 0) hasGroup = false;
+  }
+
+  return {
+    tabId,
+    token: hasGroup ? `${high.toString(16).padStart(16, '0')}-${low.toString(16).padStart(16, '0')}` : null,
+  };
 }
 
 function parseNavigationPickle(payload) {
@@ -189,9 +263,10 @@ export function parseSnss(bytes, sourceName = 'Session') {
   const kind = detectSnssKind(commands, sourceName);
   const navCommandId = kind === 'tabs' ? 1 : 6;
 
-  // Track tabs and windows
-  const tabsById = new Map(); // tabId -> { id, windowId, index, pinned, closed, closedAt, lastActive, selectedNavIndex, navigations: Map<idx, {url,title}> }
+  // Track tabs, windows, and tab groups
+  const tabsById = new Map(); // tabId -> { id, windowId, index, pinned, closed, closedAt, lastActive, selectedNavIndex, groupToken, navigations: Map<idx, {url,title}> }
   const windowsById = new Map(); // windowId -> { id, closed, closedAt, selectedTabIndex }
+  const groupsByToken = new Map(); // token -> { id, title, color, collapsed }
   let latestTimestamp = null;
 
   const ensureTab = (tabId) => {
@@ -206,6 +281,7 @@ export function parseSnss(bytes, sourceName = 'Session') {
         closedAt: null,
         lastActive: null,
         selectedNavIndex: null,
+        groupToken: null,
         navigations: new Map(),
       };
       tabsById.set(tabId, tab);
@@ -326,6 +402,22 @@ export function parseSnss(bytes, sourceName = 'Session') {
           }
           break;
         }
+        case 25: {
+          // kCommandSetTabGroup: associates tab with a tab group token
+          const parsed = parseSetTabGroupPayload(payload);
+          if (parsed) {
+            ensureTab(parsed.tabId).groupToken = parsed.token;
+          }
+          break;
+        }
+        case 27: {
+          // kCommandSetTabGroupMetadata2: group title, color, collapsed
+          const meta = parseTabGroupMetadata2Pickle(payload);
+          if (meta) {
+            groupsByToken.set(meta.id, meta);
+          }
+          break;
+        }
         default:
           break;
       }
@@ -388,6 +480,15 @@ export function parseSnss(bytes, sourceName = 'Session') {
     }
     if (!activeNav || !activeNav.url) continue;
 
+    const groupMeta = tab.groupToken
+      ? groupsByToken.get(tab.groupToken) || {
+          id: tab.groupToken,
+          title: 'Tab Group',
+          color: 'grey',
+          collapsed: false,
+        }
+      : null;
+
     const normalizedTab = {
       id: `snss-tab-${tab.id}`,
       title: activeNav.title || activeNav.url,
@@ -397,6 +498,7 @@ export function parseSnss(bytes, sourceName = 'Session') {
       lastAccessed: tab.lastActive,
       closedAt: tab.closedAt,
       historyCount: tab.navigations.size,
+      group: groupMeta,
       _sortIndex: tab.index,
       _rawId: tab.id,
     };
@@ -488,6 +590,49 @@ export function buildSnssBuffer(commands, version = 3) {
     offset += cmd.payload.length;
   }
   return out;
+}
+
+/**
+ * Helper to build a SetTabGroupMetadata2 (cmd 27) Pickle payload for unit testing.
+ */
+export function buildTabGroupMetadata2Pickle({ high, low, title = '', color = 1, collapsed = false }) {
+  const titleChars = title.length;
+  const titleBytes = new Uint8Array(titleChars * 2);
+  const titleView = new DataView(titleBytes.buffer);
+  for (let i = 0; i < titleChars; i++) {
+    titleView.setUint16(i * 2, title.charCodeAt(i), true);
+  }
+  const payloadSize = 8 + 8 + 4 + align4(titleBytes.length) + 4 + 4;
+  const buf = new Uint8Array(4 + payloadSize);
+  const view = new DataView(buf.buffer);
+  let pos = 0;
+  view.setUint32(pos, payloadSize, true);
+  pos += 4;
+  view.setBigUint64(pos, BigInt(high), true);
+  pos += 8;
+  view.setBigUint64(pos, BigInt(low), true);
+  pos += 8;
+  view.setUint32(pos, titleChars, true);
+  pos += 4;
+  buf.set(titleBytes, pos);
+  pos += align4(titleBytes.length);
+  view.setInt32(pos, color, true);
+  pos += 4;
+  view.setInt32(pos, collapsed ? 1 : 0, true);
+  return buf;
+}
+
+/**
+ * Helper to build a SetTabGroup (cmd 25) payload for unit testing.
+ */
+export function buildSetTabGroupPayload({ tabId, high, low, hasGroup = true }) {
+  const buf = new Uint8Array(32);
+  const view = new DataView(buf.buffer);
+  view.setInt32(0, tabId, true);
+  view.setBigUint64(8, BigInt(high), true);
+  view.setBigUint64(16, BigInt(low), true);
+  buf[24] = hasGroup ? 1 : 0;
+  return buf;
 }
 
 /**

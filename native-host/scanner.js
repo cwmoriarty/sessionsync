@@ -9,6 +9,7 @@ import os from 'node:os';
 
 const CHROMIUM_FILE_RE = /^(Session|Tabs)_\d+$/;
 const FIREFOX_FILE_RE = /^(sessionstore|recovery|previous|upgrade).*\.jsonlz4$|^recovery\.baklz4$|^sessionstore\.js$/i;
+const SAFARI_FILES = new Set(['LastSession.plist', 'RecentlyClosedTabs.plist', 'CloudTabs.db']);
 
 export function getBrowserRoots({
   platform = process.platform,
@@ -29,6 +30,7 @@ export function getBrowserRoots({
       { browser: 'Arc', engine: 'chromium', dir: path.join(appSupport, 'Arc', 'User Data') },
       { browser: 'Vivaldi', engine: 'chromium', dir: path.join(appSupport, 'Vivaldi') },
       { browser: 'Firefox', engine: 'firefox', dir: path.join(appSupport, 'Firefox', 'Profiles') },
+      { browser: 'Safari', engine: 'safari', dir: path.join(homeDir, 'Library', 'Safari') },
       { browser: 'Zen Browser', engine: 'firefox', dir: path.join(appSupport, 'zen', 'Profiles') },
       { browser: 'LibreWolf', engine: 'firefox', dir: path.join(appSupport, 'librewolf', 'Profiles') }
     );
@@ -103,6 +105,8 @@ function classifyFormat(filename) {
   if (filename.toLowerCase().endsWith('.js') || filename.toLowerCase().endsWith('.json')) {
     return 'json';
   }
+  if (filename.toLowerCase().endsWith('.plist')) return 'safari-plist';
+  if (filename === 'CloudTabs.db') return 'safari-cloudtabs';
   return 'unknown';
 }
 
@@ -175,6 +179,31 @@ async function scanFirefoxRoot(root) {
   return results;
 }
 
+async function scanSafariRoot(root) {
+  const results = [];
+  const entries = await safeReaddir(root.dir);
+
+  for (const file of entries) {
+    if (!file.isFile() || !SAFARI_FILES.has(file.name)) continue;
+    const fullPath = path.join(root.dir, file.name);
+    const stat = await safeStat(fullPath);
+    if (!stat || !stat.isFile() || stat.size === 0) continue;
+
+    results.push({
+      browser: root.browser,
+      engine: 'safari',
+      profile: file.name === 'CloudTabs.db' ? 'iCloud Tabs' : 'Default',
+      name: file.name,
+      path: fullPath,
+      format: classifyFormat(file.name),
+      size: stat.size,
+      mtime: Math.floor(stat.mtimeMs),
+    });
+  }
+
+  return results;
+}
+
 /**
  * Recursively scan a custom backup directory (e.g. Time Machine or copied profile folder).
  */
@@ -190,14 +219,18 @@ export async function scanBackupDirectory(rootDir, maxDepth = 5) {
         if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'Cache') continue;
         await walk(fullPath, depth + 1);
       } else if (entry.isFile()) {
-        if (CHROMIUM_FILE_RE.test(entry.name) || FIREFOX_FILE_RE.test(entry.name)) {
+        if (
+          CHROMIUM_FILE_RE.test(entry.name) ||
+          FIREFOX_FILE_RE.test(entry.name) ||
+          SAFARI_FILES.has(entry.name)
+        ) {
           const stat = await safeStat(fullPath);
           if (!stat || stat.size === 0) continue;
           const rel = path.relative(rootDir, fullPath);
           const format = classifyFormat(entry.name);
           results.push({
             browser: 'Backup Folder',
-            engine: format === 'mozlz4' ? 'firefox' : 'chromium',
+            engine: format.startsWith('safari') ? 'safari' : format === 'mozlz4' ? 'firefox' : 'chromium',
             profile: path.dirname(rel) === '.' ? path.basename(rootDir) : path.dirname(rel),
             name: entry.name,
             path: fullPath,
@@ -227,6 +260,8 @@ export async function scanProfiles(options = {}) {
       found.push(...(await scanChromiumRoot(root)));
     } else if (root.engine === 'firefox') {
       found.push(...(await scanFirefoxRoot(root)));
+    } else if (root.engine === 'safari') {
+      found.push(...(await scanSafariRoot(root)));
     }
   }
 

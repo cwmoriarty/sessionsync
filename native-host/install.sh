@@ -8,7 +8,7 @@ HOST_NAME="com.sessionsync.host"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOST_JS="$SCRIPT_DIR/host.js"
 LAUNCHER="$SCRIPT_DIR/run-host.sh"
-CHROME_ID=""
+CHROME_ID="${SESSIONSYNC_CHROME_ID:-}"
 FIREFOX_ID="sessionsync@sessionsync.app"
 
 while [[ $# -gt 0 ]]; do

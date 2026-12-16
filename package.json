@@ -1,13 +1,14 @@
 {
   "name": "sessionsync",
-  "version": "0.1.0",
-  "description": "Local-first browser extension and cross-platform helper to inspect and recover tabs, windows, and sessions from browser profiles, backups, and live sync.",
+  "version": "0.2.0",
+  "description": "Local-first browser extension and cross-platform helper to inspect and recover tabs, windows, tab groups, and sessions from browser profiles, backups, and cloud sync.",
   "type": "module",
   "bin": {
     "sessionsync": "./bin/sessionsync.js"
   },
   "scripts": {
     "test": "node --test tests/*.test.js",
+    "build": "node scripts/build-extensions.mjs",
     "build:icons": "node scripts/generate-icons.mjs",
     "sync:parsers": "cp extension/parsers/*.js docs/parsers/"
   },

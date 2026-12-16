@@ -1,0 +1,196 @@
+/**
+ * Safari session & iCloud Tabs parser.
+ * Supports:
+ *   - LastSession.plist (binary or XML plist)
+ *   - RecentlyClosedTabs.plist (binary or XML plist)
+ *   - CloudTabs.db (SQLite 3 database of iCloud synced tabs across Apple devices)
+ */
+
+import { isBinaryPlist, isXmlPlist, parsePlist } from './bplist.js';
+import { isSqlite, openSqliteReadOnly } from './sqlite.js';
+
+const APPLE_EPOCH_OFFSET_MS = 978307200000;
+
+function toUnixMs(val) {
+  if (val instanceof Date) return val.getTime();
+  if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+    // Apple Core Data timestamps are seconds since 2001-01-01 (~7e8..9e8)
+    if (val > 1e8 && val < 2e9) {
+      return Math.round(APPLE_EPOCH_OFFSET_MS + val * 1000);
+    }
+    if (val > 1e12) return Math.round(val);
+    return Math.round(val * 1000);
+  }
+  return null;
+}
+
+function normalizeSafariTab(raw, fallbackId) {
+  const url = raw?.TabURL || raw?.URL || raw?.url;
+  if (typeof url !== 'string' || url.length === 0) return null;
+  const title = raw?.TabTitle || raw?.Title || raw?.title || url;
+  return {
+    id: `safari-tab-${fallbackId}`,
+    title,
+    url,
+    pinned: Boolean(raw?.IsPinned || raw?.TabIsPinned || raw?.is_pinned),
+    hidden: false,
+    lastAccessed: toUnixMs(raw?.LastVisitTime || raw?.DateClosed || raw?.last_viewed_time),
+    closedAt: toUnixMs(raw?.DateClosed),
+  };
+}
+
+export function isSafariPlist(bytes) {
+  return isBinaryPlist(bytes) || isXmlPlist(bytes);
+}
+
+export function parseSafariPlist(bytes, sourceName = 'LastSession.plist') {
+  const data = parsePlist(bytes);
+  if (!data || typeof data !== 'object') {
+    throw new Error('Plist root is not a dictionary.');
+  }
+
+  const windows = [];
+  const closedWindows = [];
+  const closedTabs = [];
+  let latestTimestamp = null;
+
+  const noteTime = (ms) => {
+    if (ms && (!latestTimestamp || ms > latestTimestamp)) latestTimestamp = ms;
+  };
+
+  // LastSession.plist -> SessionWindows[]
+  if (Array.isArray(data.SessionWindows)) {
+    data.SessionWindows.forEach((win, wIdx) => {
+      const tabStates = Array.isArray(win?.TabStates) ? win.TabStates : [];
+      const tabs = [];
+      tabStates.forEach((t, tIdx) => {
+        const norm = normalizeSafariTab(t, `win-${wIdx}-${tIdx}`);
+        if (norm) {
+          noteTime(norm.lastAccessed);
+          tabs.push(norm);
+        }
+      });
+      if (tabs.length > 0) {
+        windows.push({
+          id: `safari-win-${wIdx + 1}`,
+          title: win?.TabGroupTitle || `Window ${wIdx + 1}`,
+          selectedTabIndex: typeof win?.SelectedTabIndex === 'number' ? win.SelectedTabIndex : 0,
+          tabs,
+        });
+      }
+    });
+  }
+
+  // RecentlyClosedTabs.plist -> ClosedStates[]
+  if (Array.isArray(data.ClosedStates)) {
+    data.ClosedStates.forEach((entry, idx) => {
+      if (Array.isArray(entry?.TabStates)) {
+        const tabs = [];
+        entry.TabStates.forEach((t, tIdx) => {
+          const norm = normalizeSafariTab(t, `cwin-${idx}-${tIdx}`);
+          if (norm) {
+            noteTime(norm.closedAt || norm.lastAccessed);
+            tabs.push(norm);
+          }
+        });
+        if (tabs.length > 0) {
+          closedWindows.push({
+            id: `safari-cwin-${idx + 1}`,
+            title: entry?.TabTitle || `Closed Window ${idx + 1}`,
+            closedAt: toUnixMs(entry?.DateClosed),
+            tabs,
+          });
+        }
+      } else {
+        const norm = normalizeSafariTab(entry, `closed-${idx}`);
+        if (norm) {
+          noteTime(norm.closedAt || norm.lastAccessed);
+          closedTabs.push(norm);
+        }
+      }
+    });
+  }
+
+  if (windows.length === 0 && closedWindows.length === 0 && closedTabs.length === 0) {
+    throw new Error('Plist does not contain recognizable Safari SessionWindows or ClosedStates.');
+  }
+
+  return {
+    format: 'safari-plist',
+    browserHint: 'Safari',
+    sourceName,
+    timestamp: latestTimestamp,
+    windows,
+    closedWindows,
+    closedTabs,
+    warnings: [],
+  };
+}
+
+export function isSafariCloudTabs(bytes) {
+  return isSqlite(bytes);
+}
+
+export function parseSafariCloudTabs(bytes, sourceName = 'CloudTabs.db') {
+  const db = openSqliteReadOnly(bytes);
+  if (!db.tables.has('cloud_tabs')) {
+    throw new Error('SQLite database does not contain a Safari cloud_tabs table.');
+  }
+
+  const deviceRows = db.readTable('cloud_tab_devices');
+  const tabRows = db.readTable('cloud_tabs');
+
+  const deviceNames = new Map();
+  let latestTimestamp = null;
+
+  for (const d of deviceRows) {
+    const uuid = d.device_uuid;
+    if (uuid) {
+      deviceNames.set(uuid, d.device_name || 'Apple Device');
+      const ms = toUnixMs(d.last_modified);
+      if (ms && (!latestTimestamp || ms > latestTimestamp)) latestTimestamp = ms;
+    }
+  }
+
+  const tabsByDevice = new Map();
+  for (const row of tabRows) {
+    const url = row.url;
+    if (typeof url !== 'string' || url.length === 0) continue;
+    const deviceKey = row.device_uuid || 'unknown-device';
+    if (!tabsByDevice.has(deviceKey)) {
+      tabsByDevice.set(deviceKey, []);
+    }
+    tabsByDevice.get(deviceKey).push({
+      id: `icloud-tab-${row.tab_uuid || row._rowid}`,
+      title: row.title || url,
+      url,
+      pinned: Boolean(row.is_pinned),
+      hidden: false,
+      lastAccessed: toUnixMs(row.last_viewed_time),
+      _pos: typeof row.position === 'number' ? row.position : row._rowid,
+    });
+  }
+
+  const windows = [];
+  let winIdx = 1;
+  for (const [deviceKey, list] of tabsByDevice.entries()) {
+    list.sort((a, b) => a._pos - b._pos);
+    const tabs = list.map(({ _pos, ...rest }) => rest);
+    windows.push({
+      id: `safari-device-${winIdx++}`,
+      title: deviceNames.get(deviceKey) || `iCloud Device ${winIdx - 1}`,
+      tabs,
+    });
+  }
+
+  return {
+    format: 'safari-cloudtabs',
+    browserHint: 'Safari (iCloud Tabs)',
+    sourceName,
+    timestamp: latestTimestamp,
+    windows,
+    closedWindows: [],
+    closedTabs: [],
+    warnings: [],
+  };
+}

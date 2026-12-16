@@ -1,9 +1,21 @@
 /**
  * SessionSync MV3 Service Worker.
- * Stateless by design: handles action click, native messaging bridge, and live session APIs.
+ * Stateless by design: handles action click, native messaging bridge, live sessions,
+ * open window snapshots (for diffing), and tab/window/tabGroup restoration.
  */
 
 const HOST_NAME = 'com.sessionsync.host';
+const VALID_GROUP_COLORS = new Set([
+  'grey',
+  'blue',
+  'red',
+  'yellow',
+  'green',
+  'pink',
+  'purple',
+  'cyan',
+  'orange',
+]);
 
 chrome.action.onClicked.addListener(async () => {
   try {
@@ -93,8 +105,45 @@ function isRestorableUrl(url) {
   return /^(https?|ftp|file):/i.test(url);
 }
 
+async function getOpenSession() {
+  const viewerUrl = chrome.runtime.getURL('viewer.html');
+  const allWindows = await chrome.windows.getAll({ populate: true });
+  const windows = [];
+
+  for (const [idx, win] of allWindows.entries()) {
+    const tabs = (win.tabs || [])
+      .filter((t) => t.url && t.url !== viewerUrl)
+      .map((t, tIdx) => ({
+        id: `open-${win.id}-${t.id ?? tIdx}`,
+        title: t.title || t.url,
+        url: t.url,
+        pinned: Boolean(t.pinned),
+        lastAccessed: t.lastAccessed || null,
+      }));
+    if (tabs.length > 0) {
+      windows.push({
+        id: `open-win-${win.id ?? idx + 1}`,
+        title: `Open Window ${idx + 1}`,
+        tabs,
+      });
+    }
+  }
+
+  return {
+    sourceName: 'Currently Open Tabs',
+    format: 'live-open',
+    browserHint: 'Live Browser',
+    timestamp: Date.now(),
+    windows,
+    closedWindows: [],
+    closedTabs: [],
+    warnings: [],
+  };
+}
+
 async function getLiveSessions() {
   const result = {
+    openNow: await getOpenSession(),
     recentlyClosed: {
       sourceName: 'Recently Closed (This Browser)',
       format: 'live-sessions',
@@ -192,6 +241,87 @@ async function getLiveSessions() {
   return result;
 }
 
+async function restoreTabsWithGroups(rawItems, newWindow) {
+  const normalizedItems = rawItems
+    .map((item) => (typeof item === 'string' ? { url: item } : item))
+    .filter((item) => item && isRestorableUrl(item.url));
+
+  const skipped = rawItems.length - normalizedItems.length;
+  if (normalizedItems.length === 0) {
+    return { ok: false, error: 'No restorable http(s) URLs in selection.' };
+  }
+
+  let createdTabs = [];
+  let targetWindowId;
+
+  if (newWindow) {
+    const win = await chrome.windows.create({ url: normalizedItems.map((i) => i.url) });
+    targetWindowId = win?.id;
+    createdTabs = win?.tabs || [];
+  } else {
+    for (const item of normalizedItems) {
+      const tab = await chrome.tabs.create({
+        url: item.url,
+        active: normalizedItems.length === 1,
+        pinned: Boolean(item.pinned),
+      });
+      createdTabs.push(tab);
+    }
+    targetWindowId = createdTabs[0]?.windowId;
+  }
+
+  // Apply pinned state for new window tabs
+  if (newWindow) {
+    for (let i = 0; i < Math.min(createdTabs.length, normalizedItems.length); i++) {
+      if (normalizedItems[i].pinned && createdTabs[i]?.id !== undefined) {
+        try {
+          await chrome.tabs.update(createdTabs[i].id, { pinned: true });
+        } catch {
+          // ignore pin failures
+        }
+      }
+    }
+  }
+
+  // Recreate Chrome Tab Groups when supported
+  let groupsRestored = 0;
+  if (chrome.tabs?.group && chrome.tabGroups?.update) {
+    const groupBuckets = new Map(); // groupId -> { meta, tabIds: [] }
+    for (let i = 0; i < Math.min(createdTabs.length, normalizedItems.length); i++) {
+      const group = normalizedItems[i].group;
+      const tabId = createdTabs[i]?.id;
+      if (!group || tabId === undefined || normalizedItems[i].pinned) continue;
+      const key = group.id || `${group.title}:${group.color}`;
+      if (!groupBuckets.has(key)) {
+        groupBuckets.set(key, { meta: group, tabIds: [] });
+      }
+      groupBuckets.get(key).tabIds.push(tabId);
+    }
+
+    for (const { meta, tabIds } of groupBuckets.values()) {
+      if (tabIds.length === 0) continue;
+      try {
+        const groupOpts = targetWindowId !== undefined
+          ? { tabIds, createProperties: { windowId: targetWindowId } }
+          : { tabIds };
+        const groupId = await chrome.tabs.group(groupOpts);
+        const updateProps = {};
+        if (meta.title) updateProps.title = meta.title;
+        if (VALID_GROUP_COLORS.has(meta.color)) updateProps.color = meta.color;
+        if (typeof meta.collapsed === 'boolean') updateProps.collapsed = meta.collapsed;
+        if (Object.keys(updateProps).length > 0) {
+          await chrome.tabGroups.update(groupId, updateProps);
+        }
+        groupsRestored++;
+      } catch {
+        // Ignore tab group errors on browsers without full tabGroups support
+      }
+    }
+  }
+
+  return { ok: true, count: normalizedItems.length, skipped, groupsRestored };
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   (async () => {
     try {
@@ -207,22 +337,20 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return;
       }
 
-      if (message?.type === 'restore_tabs') {
-        const rawUrls = Array.isArray(message.urls) ? message.urls : [];
-        const urls = rawUrls.filter(isRestorableUrl);
-        if (urls.length === 0) {
-          sendResponse({ ok: false, error: 'No restorable http(s) URLs in selection.' });
-          return;
-        }
+      if (message?.type === 'get_open_session') {
+        const session = await getOpenSession();
+        sendResponse({ ok: true, session });
+        return;
+      }
 
-        if (message.newWindow) {
-          await chrome.windows.create({ url: urls });
-        } else {
-          for (const url of urls) {
-            await chrome.tabs.create({ url, active: urls.length === 1 });
-          }
-        }
-        sendResponse({ ok: true, count: urls.length, skipped: rawUrls.length - urls.length });
+      if (message?.type === 'restore_tabs') {
+        const rawItems = Array.isArray(message.items)
+          ? message.items
+          : Array.isArray(message.urls)
+            ? message.urls
+            : [];
+        const res = await restoreTabsWithGroups(rawItems, Boolean(message.newWindow));
+        sendResponse(res);
         return;
       }
 

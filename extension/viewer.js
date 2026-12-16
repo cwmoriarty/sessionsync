@@ -1,5 +1,6 @@
-import { parseSessionBuffer, sessionToMarkdown } from './parsers/index.js';
+import { parseSessionBuffer, sessionToMarkdown, diffSessions, dedupeTabs } from './parsers/index.js';
 import { TARGET_START_PATHS, detectClientOs } from './parsers/paths.js';
+import { fetchMozillaSyncedTabs } from './sync/mozilla-sync.js';
 
 const COPY_SVG = '<svg class="icon-copy" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
 const CHECK_SVG = '<svg class="icon-check" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
@@ -9,10 +10,14 @@ let lastCopyMessage = '';
 const state = {
   activeSourceId: null,
   activeSession: null,
+  diffBaselineKey: '',
+  diffResult: null,
   droppedSessions: new Map(), // id -> { label, meta, session }
+  loadedSessions: new Map(), // id -> { label, session } (for diff picker)
   localFiles: [],
   liveData: null,
-  selectedUrls: new Set(),
+  mozillaSession: null,
+  selectedTabs: new Map(), // url -> tab object (preserves pinned + group metadata)
   searchQuery: '',
 };
 
@@ -38,11 +43,18 @@ const els = {
   sessionHeader: document.getElementById('session-header'),
   sessionTitle: document.getElementById('session-title'),
   sessionMeta: document.getElementById('session-meta'),
+  diffSelect: document.getElementById('diff-select'),
+  diffBanner: document.getElementById('diff-banner'),
   selectAllBtn: document.getElementById('select-all-btn'),
   clearSelectionBtn: document.getElementById('clear-selection-btn'),
   warningsBox: document.getElementById('warnings-box'),
   emptyState: document.getElementById('empty-state'),
   windowsContainer: document.getElementById('windows-container'),
+  mozillaSyncForm: document.getElementById('mozilla-sync-form'),
+  fxaToken: document.getElementById('fxa-token'),
+  fxaKeyId: document.getElementById('fxa-key-id'),
+  fxaKsync: document.getElementById('fxa-ksync'),
+  fxaConnectBtn: document.getElementById('fxa-connect-btn'),
 };
 
 function showStatus(text, isError = false) {
@@ -83,10 +95,69 @@ async function sendBackground(message) {
 }
 
 function updateSelectionButtons() {
-  const count = state.selectedUrls.size;
+  const count = state.selectedTabs.size;
   els.restoreSelectedBtn.textContent = `Restore Selected (${count})`;
   els.restoreSelectedBtn.disabled = count === 0;
   els.restoreSelectedWinBtn.disabled = count === 0;
+}
+
+function getDisplaySession() {
+  return state.diffResult ? state.diffResult.missingSession : state.activeSession;
+}
+
+function refreshDiffSelectOptions() {
+  const currentVal = els.diffSelect.value;
+  els.diffSelect.textContent = '';
+
+  const optNone = document.createElement('option');
+  optNone.value = '';
+  optNone.textContent = 'None (show all)';
+  const optOpen = document.createElement('option');
+  optOpen.value = '__open__';
+  optOpen.textContent = 'Currently Open Tabs';
+  els.diffSelect.append(optNone, optOpen);
+
+  for (const [id, entry] of state.loadedSessions.entries()) {
+    if (id === state.activeSourceId) continue;
+    const opt = document.createElement('option');
+    opt.value = id;
+    opt.textContent = entry.label;
+    els.diffSelect.append(opt);
+  }
+
+  if ([...els.diffSelect.options].some((o) => o.value === currentVal)) {
+    els.diffSelect.value = currentVal;
+  } else {
+    els.diffSelect.value = '';
+  }
+}
+
+async function applyDiffBaseline(baselineKey) {
+  state.diffBaselineKey = baselineKey;
+  state.selectedTabs.clear();
+
+  if (!baselineKey || !state.activeSession) {
+    state.diffResult = null;
+    renderActiveSession();
+    return;
+  }
+
+  let baselineSession = null;
+  if (baselineKey === '__open__') {
+    const res = await sendBackground({ type: 'get_open_session' });
+    if (res?.ok) baselineSession = res.session;
+  } else {
+    baselineSession = state.loadedSessions.get(baselineKey)?.session || null;
+  }
+
+  if (!baselineSession) {
+    state.diffResult = null;
+    renderActiveSession();
+    return;
+  }
+
+  state.diffResult = diffSessions(state.activeSession, baselineSession);
+  renderActiveSession();
 }
 
 function syncExpandAllState() {
@@ -130,10 +201,11 @@ function filterTabs(tabs) {
 }
 
 function renderActiveSession() {
-  const session = state.activeSession;
+  const session = getDisplaySession();
   if (!session) {
     els.emptyState.hidden = false;
     els.sessionHeader.hidden = true;
+    els.diffBanner.hidden = true;
     els.warningsBox.hidden = true;
     els.windowsContainer.textContent = '';
     els.exportMdBtn.disabled = true;
@@ -147,6 +219,15 @@ function renderActiveSession() {
   els.sessionHeader.hidden = false;
   els.exportMdBtn.disabled = false;
   els.exportJsonBtn.disabled = false;
+
+  if (state.diffResult) {
+    const d = state.diffResult;
+    const dupNote = d.missingDuplicates > 0 ? ` · ${d.missingDuplicates} duplicate(s) removed` : '';
+    els.diffBanner.textContent = `Showing ${d.missingTabs.length} missing tab(s) not in "${d.baselineName}" (${d.sharedTabs.length} already open/present${dupNote}).`;
+    els.diffBanner.hidden = false;
+  } else {
+    els.diffBanner.hidden = true;
+  }
 
   els.sessionTitle.textContent = session.sourceName || 'Recovered Session';
   const groups = getAllGroups(session);
@@ -195,8 +276,8 @@ function renderActiveSession() {
     restoreWinBtn.addEventListener('click', async (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const urls = filtered.map((t) => t.url);
-      await restoreUrls(urls, true);
+      const { unique } = dedupeTabs(filtered);
+      await restoreItems(unique, true);
     });
 
     actions.append(badge, restoreWinBtn);
@@ -212,11 +293,11 @@ function renderActiveSession() {
       const cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.className = 'tab-check';
-      cb.checked = state.selectedUrls.has(tab.url);
+      cb.checked = state.selectedTabs.has(tab.url);
       cb.setAttribute('aria-label', `Select ${tab.title || tab.url}`);
       cb.addEventListener('change', () => {
-        if (cb.checked) state.selectedUrls.add(tab.url);
-        else state.selectedUrls.delete(tab.url);
+        if (cb.checked) state.selectedTabs.set(tab.url, tab);
+        else state.selectedTabs.delete(tab.url);
         updateSelectionButtons();
       });
 
@@ -231,6 +312,12 @@ function renderActiveSession() {
         pin.className = 'pin-tag';
         pin.textContent = 'Pinned';
         titleLine.append(pin);
+      }
+      if (tab.group) {
+        const pill = document.createElement('span');
+        pill.className = `group-pill group-color-${tab.group.color || 'grey'}`;
+        pill.textContent = tab.group.title || 'Group';
+        titleLine.append(pill);
       }
 
       const urlLink = document.createElement('a');
@@ -249,7 +336,7 @@ function renderActiveSession() {
       openBtn.className = 'btn btn-secondary btn-sm';
       openBtn.textContent = 'Open';
       openBtn.addEventListener('click', async () => {
-        await restoreUrls([tab.url], false);
+        await restoreItems([tab], false);
       });
 
       li.append(cb, info, openBtn);
@@ -265,7 +352,9 @@ function renderActiveSession() {
     emptyMsg.className = 'muted';
     emptyMsg.textContent = state.searchQuery
       ? 'No tabs match that filter.'
-      : 'This session contains no open or closed tabs.';
+      : state.diffResult
+        ? 'No missing tabs — every tab in this backup is already present in the baseline.'
+        : 'This session contains no open or closed tabs.';
     els.windowsContainer.append(emptyMsg);
   }
 
@@ -273,22 +362,37 @@ function renderActiveSession() {
   updateSelectionButtons();
 }
 
-async function restoreUrls(urls, newWindow) {
-  const res = await sendBackground({ type: 'restore_tabs', urls, newWindow });
+async function restoreItems(items, newWindow) {
+  const { unique, duplicatesRemoved } = dedupeTabs(items);
+  const res = await sendBackground({
+    type: 'restore_tabs',
+    items: unique.map((t) => ({ url: t.url, pinned: Boolean(t.pinned), group: t.group || null })),
+    newWindow,
+  });
   if (!res?.ok) {
     showStatus(res?.error || 'Could not restore tabs.', true);
     return;
   }
-  const skippedNote = res.skipped > 0 ? ` (${res.skipped} internal browser URLs skipped)` : '';
+  const notes = [];
+  if (res.groupsRestored > 0) notes.push(`${res.groupsRestored} tab group(s) restored`);
+  if (duplicatesRemoved > 0) notes.push(`${duplicatesRemoved} duplicate(s) skipped`);
+  if (res.skipped > 0) notes.push(`${res.skipped} internal URL(s) skipped`);
+  const suffix = notes.length > 0 ? ` (${notes.join(', ')})` : '';
   showStatus(
-    `Opened ${res.count} tab${res.count === 1 ? '' : 's'}${newWindow ? ' in a new window' : ''}${skippedNote}.`
+    `Opened ${res.count} tab${res.count === 1 ? '' : 's'}${newWindow ? ' in a new window' : ''}${suffix}.`
   );
 }
 
 function setActiveSession(sourceId, session) {
   state.activeSourceId = sourceId;
   state.activeSession = session;
-  state.selectedUrls.clear();
+  state.diffBaselineKey = '';
+  state.diffResult = null;
+  state.selectedTabs.clear();
+  if (sourceId && session) {
+    state.loadedSessions.set(sourceId, { label: session.sourceName || sourceId, session });
+  }
+  refreshDiffSelectOptions();
   highlightActiveSource();
   renderActiveSession();
 }
@@ -463,6 +567,18 @@ async function loadLiveSessions() {
       })
     );
   }
+
+  if (state.mozillaSession) {
+    els.liveList.append(
+      createSourceButton({
+        id: 'live:mozilla-sync',
+        title: 'Mozilla Cloud Sync',
+        leftMeta: 'FxA Sync 1.5',
+        rightMeta: `${state.mozillaSession.stats?.totalUrls ?? 0} tabs`,
+        onClick: () => setActiveSession('live:mozilla-sync', state.mozillaSession),
+      })
+    );
+  }
 }
 
 function downloadTextFile(filename, content, mimeType) {
@@ -545,39 +661,87 @@ els.windowsContainer.addEventListener(
   { capture: true }
 );
 
+els.diffSelect.addEventListener('change', async () => {
+  await applyDiffBaseline(els.diffSelect.value);
+});
+
 els.selectAllBtn.addEventListener('click', () => {
-  if (!state.activeSession) return;
-  for (const group of getAllGroups(state.activeSession)) {
+  const session = getDisplaySession();
+  if (!session) return;
+  for (const group of getAllGroups(session)) {
     for (const tab of filterTabs(group.tabs)) {
-      state.selectedUrls.add(tab.url);
+      state.selectedTabs.set(tab.url, tab);
     }
   }
   renderActiveSession();
 });
 
 els.clearSelectionBtn.addEventListener('click', () => {
-  state.selectedUrls.clear();
+  state.selectedTabs.clear();
   renderActiveSession();
 });
 
 els.restoreSelectedBtn.addEventListener('click', async () => {
-  await restoreUrls([...state.selectedUrls], false);
+  await restoreItems([...state.selectedTabs.values()], false);
 });
 
 els.restoreSelectedWinBtn.addEventListener('click', async () => {
-  await restoreUrls([...state.selectedUrls], true);
+  await restoreItems([...state.selectedTabs.values()], true);
 });
 
 els.exportMdBtn.addEventListener('click', () => {
-  if (!state.activeSession) return;
-  const md = sessionToMarkdown(state.activeSession);
+  const session = getDisplaySession();
+  if (!session) return;
+  const md = sessionToMarkdown(session);
   downloadTextFile('sessionsync-export.md', md, 'text/markdown;charset=utf-8');
 });
 
 els.exportJsonBtn.addEventListener('click', () => {
-  if (!state.activeSession) return;
-  const json = JSON.stringify(state.activeSession, null, 2);
+  const session = getDisplaySession();
+  if (!session) return;
+  const json = JSON.stringify(session, null, 2);
   downloadTextFile('sessionsync-export.json', json, 'application/json;charset=utf-8');
+});
+
+els.mozillaSyncForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const accessToken = els.fxaToken.value.trim();
+  const keyId = els.fxaKeyId.value.trim();
+  const kSync = els.fxaKsync.value.trim();
+  if (!accessToken || !keyId || !kSync) {
+    showStatus('Enter FxA Access Token, X-KeyID, and kSync to fetch Mozilla Sync tabs.', true);
+    return;
+  }
+
+  // Request optional host permission synchronously during the user submit gesture
+  if (chrome.permissions?.request) {
+    try {
+      const granted = await chrome.permissions.request({
+        origins: ['https://*.services.mozilla.com/*'],
+      });
+      if (!granted) {
+        showStatus('Permission for *.services.mozilla.com was denied.', true);
+        return;
+      }
+    } catch (err) {
+      showStatus(`Permission request failed: ${err.message}`, true);
+      return;
+    }
+  }
+
+  els.fxaConnectBtn.disabled = true;
+  try {
+    showStatus('Fetching and decrypting Mozilla Cloud Sync tabs locally…');
+    const session = await fetchMozillaSyncedTabs({ accessToken, keyId, kSync });
+    state.mozillaSession = session;
+    await loadLiveSessions();
+    setActiveSession('live:mozilla-sync', session);
+    showStatus(`Decrypted ${session.stats.totalUrls} synced tab(s) from ${session.windows.length} Firefox device(s).`);
+  } catch (err) {
+    showStatus(`Mozilla Sync failed: ${err.message}`, true);
+  } finally {
+    els.fxaConnectBtn.disabled = false;
+  }
 });
 
 // Initialize on load

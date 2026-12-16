@@ -6,9 +6,27 @@
 
 import { isMozLz4, parseMozLz4, normalizeFirefoxSession } from './mozlz4.js';
 import { isSnss, parseSnss } from './snss.js';
+import {
+  isSafariPlist,
+  parseSafariPlist,
+  isSafariCloudTabs,
+  parseSafariCloudTabs,
+} from './safari.js';
 
 export { isMozLz4, decompressMozLz4, compressMozLz4, parseMozLz4, normalizeFirefoxSession } from './mozlz4.js';
-export { isSnss, parseSnss, buildSnssBuffer, buildNavigationPickle } from './snss.js';
+export {
+  isSnss,
+  parseSnss,
+  buildSnssBuffer,
+  buildNavigationPickle,
+  buildSetTabGroupPayload,
+  buildTabGroupMetadata2Pickle,
+  CHROME_GROUP_COLORS,
+} from './snss.js';
+export { isBinaryPlist, isXmlPlist, parsePlist, buildBinaryPlist } from './bplist.js';
+export { isSqlite, openSqliteReadOnly } from './sqlite.js';
+export { isSafariPlist, parseSafariPlist, isSafariCloudTabs, parseSafariCloudTabs } from './safari.js';
+export { normalizeUrlKey, flattenSessionTabs, dedupeTabs, diffSessions } from './diff.js';
 
 export function computeSessionStats(session) {
   const windows = session.windows || [];
@@ -105,6 +123,10 @@ export function parseSessionBuffer(input, options = {}) {
     parsed = parseMozLz4(bytes, sourceName);
   } else if (isSnss(bytes)) {
     parsed = parseSnss(bytes, sourceName);
+  } else if (isSafariCloudTabs(bytes)) {
+    parsed = parseSafariCloudTabs(bytes, sourceName);
+  } else if (isSafariPlist(bytes)) {
+    parsed = parseSafariPlist(bytes, sourceName);
   } else {
     // Try UTF-8 JSON
     const text = new TextDecoder('utf-8').decode(bytes).trim();
@@ -118,7 +140,7 @@ export function parseSessionBuffer(input, options = {}) {
       parsed = normalizeGenericJson(data, sourceName);
     } else {
       throw new Error(
-        'Unrecognized session file format. Expected Firefox (.jsonlz4 / .baklz4), Chrome/Chromium SNSS (Session_* / Tabs_*), or JSON.'
+        'Unrecognized session file format. Expected Firefox (.jsonlz4 / .baklz4), Chrome/Chromium SNSS (Session_* / Tabs_*), Safari (LastSession.plist / CloudTabs.db), or JSON.'
       );
     }
   }
@@ -143,8 +165,9 @@ export function sessionToMarkdown(session) {
     lines.push(`## ${win.title} (${win.tabs.length} tabs)`);
     for (const tab of win.tabs) {
       const pin = tab.pinned ? ' [pinned]' : '';
+      const groupTag = tab.group?.title ? ` [group: ${tab.group.title}]` : '';
       const safeTitle = (tab.title || tab.url).replace(/[\r\n]+/g, ' ').replace(/\[/g, '\\[').replace(/\]/g, '\\]');
-      lines.push(`- [${safeTitle}](${tab.url})${pin}`);
+      lines.push(`- [${safeTitle}](${tab.url})${pin}${groupTag}`);
     }
     lines.push('');
   }

@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildNavigationPickle,
+  buildSetTabGroupPayload,
   buildSnssBuffer,
+  buildTabGroupMetadata2Pickle,
   isSnss,
   parseSessionBuffer,
 } from '../extension/parsers/index.js';
@@ -144,4 +146,41 @@ test('SNSS parser handles truncated trailing crash record gracefully', () => {
   const session = parseSessionBuffer(truncated, { sourceName: 'Session_123' });
   assert.equal(session.windows[0].tabs[0].url, 'https://example.com/ok');
   assert.ok(session.warnings.length > 0);
+});
+
+test('SNSS parser decodes Chrome Tab Groups (commands 25 and 27)', () => {
+  const high = 0x1122334455667788n;
+  const low = 0x99aabbccddeeff00n;
+  const snss = buildSnssBuffer([
+    { id: 0, payload: i32Pair(10, 1) },
+    { id: 2, payload: i32Pair(1, 0) },
+    {
+      id: 6,
+      payload: buildNavigationPickle({
+        tabId: 1,
+        navIndex: 0,
+        url: 'https://sessionsync.app/',
+        title: 'SessionSync',
+      }),
+    },
+    { id: 25, payload: buildSetTabGroupPayload({ tabId: 1, high, low, hasGroup: true }) },
+    {
+      id: 27,
+      payload: buildTabGroupMetadata2Pickle({
+        high,
+        low,
+        title: 'Research',
+        color: 4, // green
+        collapsed: false,
+      }),
+    },
+  ]);
+
+  const session = parseSessionBuffer(snss, { sourceName: 'Session_999' });
+  assert.equal(session.windows.length, 1);
+  const tab = session.windows[0].tabs[0];
+  assert.ok(tab.group);
+  assert.equal(tab.group.title, 'Research');
+  assert.equal(tab.group.color, 'green');
+  assert.equal(tab.group.collapsed, false);
 });
