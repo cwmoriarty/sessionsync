@@ -12,6 +12,8 @@ import {
   isSafariCloudTabs,
   parseSafariCloudTabs,
 } from './safari.js';
+import { isHistoryDatabase, parseHistoryDatabase } from './history.js';
+import { openSqliteReadOnly } from './sqlite.js';
 
 export { isMozLz4, decompressMozLz4, compressMozLz4, parseMozLz4, normalizeFirefoxSession } from './mozlz4.js';
 export {
@@ -26,6 +28,7 @@ export {
 export { isBinaryPlist, isXmlPlist, parsePlist, buildBinaryPlist } from './bplist.js';
 export { isSqlite, openSqliteReadOnly } from './sqlite.js';
 export { isSafariPlist, parseSafariPlist, isSafariCloudTabs, parseSafariCloudTabs } from './safari.js';
+export { isHistoryDatabase, parseHistoryDatabase } from './history.js';
 export { normalizeUrlKey, flattenSessionTabs, dedupeTabs, diffSessions } from './diff.js';
 
 export function computeSessionStats(session) {
@@ -124,7 +127,16 @@ export function parseSessionBuffer(input, options = {}) {
   } else if (isSnss(bytes)) {
     parsed = parseSnss(bytes, sourceName);
   } else if (isSafariCloudTabs(bytes)) {
-    parsed = parseSafariCloudTabs(bytes, sourceName);
+    const db = openSqliteReadOnly(bytes);
+    if (db.tables.has('cloud_tabs')) {
+      parsed = parseSafariCloudTabs(bytes, sourceName);
+    } else if (db.tables.has('urls') || db.tables.has('moz_places')) {
+      parsed = parseHistoryDatabase(bytes, sourceName);
+    } else {
+      throw new Error(
+        'Unrecognized SQLite database. Expected Safari CloudTabs.db, Chrome History, or Firefox places.sqlite.'
+      );
+    }
   } else if (isSafariPlist(bytes)) {
     parsed = parseSafariPlist(bytes, sourceName);
   } else {
@@ -140,7 +152,7 @@ export function parseSessionBuffer(input, options = {}) {
       parsed = normalizeGenericJson(data, sourceName);
     } else {
       throw new Error(
-        'Unrecognized session file format. Expected Firefox (.jsonlz4 / .baklz4), Chrome/Chromium SNSS (Session_* / Tabs_*), Safari (LastSession.plist / CloudTabs.db), or JSON.'
+        'Unrecognized session file format. Expected Firefox (.jsonlz4 / .baklz4 / places.sqlite), Chrome/Chromium (Session_* / Tabs_* / History), Safari (LastSession.plist / CloudTabs.db), or JSON.'
       );
     }
   }

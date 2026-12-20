@@ -12,7 +12,7 @@ import { scanProfiles } from './scanner.js';
 import { parseSessionBuffer } from '../extension/parsers/index.js';
 
 export const HOST_NAME = 'com.sessionsync.host';
-export const HOST_VERSION = '0.2.0';
+export const HOST_VERSION = '0.3.0';
 export const MAX_FILE_BYTES = 64 * 1024 * 1024; // 64 MB read safety cap
 export const CHUNK_CHAR_LIMIT = 650_000; // Safely below Chrome/Firefox 1 MB Native Messaging limit
 

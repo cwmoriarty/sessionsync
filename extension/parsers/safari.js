@@ -81,35 +81,45 @@ export function parseSafariPlist(bytes, sourceName = 'LastSession.plist') {
     });
   }
 
-  // RecentlyClosedTabs.plist -> ClosedStates[]
+  // RecentlyClosedTabs.plist -> ClosedStates[] (older Safari) or ClosedTabOrWindowPersistentStates[] (modern macOS Safari)
+  const rawClosedEntries = [];
   if (Array.isArray(data.ClosedStates)) {
-    data.ClosedStates.forEach((entry, idx) => {
-      if (Array.isArray(entry?.TabStates)) {
-        const tabs = [];
-        entry.TabStates.forEach((t, tIdx) => {
-          const norm = normalizeSafariTab(t, `cwin-${idx}-${tIdx}`);
-          if (norm) {
-            noteTime(norm.closedAt || norm.lastAccessed);
-            tabs.push(norm);
-          }
-        });
-        if (tabs.length > 0) {
-          closedWindows.push({
-            id: `safari-cwin-${idx + 1}`,
-            title: entry?.TabTitle || `Closed Window ${idx + 1}`,
-            closedAt: toUnixMs(entry?.DateClosed),
-            tabs,
-          });
-        }
-      } else {
-        const norm = normalizeSafariTab(entry, `closed-${idx}`);
+    rawClosedEntries.push(...data.ClosedStates);
+  }
+  if (Array.isArray(data.ClosedTabOrWindowPersistentStates)) {
+    for (const item of data.ClosedTabOrWindowPersistentStates) {
+      if (item && typeof item.PersistentState === 'object' && item.PersistentState !== null) {
+        rawClosedEntries.push(item.PersistentState);
+      }
+    }
+  }
+
+  rawClosedEntries.forEach((entry, idx) => {
+    if (Array.isArray(entry?.TabStates)) {
+      const tabs = [];
+      entry.TabStates.forEach((t, tIdx) => {
+        const norm = normalizeSafariTab(t, `cwin-${idx}-${tIdx}`);
         if (norm) {
           noteTime(norm.closedAt || norm.lastAccessed);
-          closedTabs.push(norm);
+          tabs.push(norm);
         }
+      });
+      if (tabs.length > 0) {
+        closedWindows.push({
+          id: `safari-cwin-${idx + 1}`,
+          title: entry?.TabTitle || `Closed Window ${idx + 1}`,
+          closedAt: toUnixMs(entry?.DateClosed),
+          tabs,
+        });
       }
-    });
-  }
+    } else {
+      const norm = normalizeSafariTab(entry, `closed-${idx}`);
+      if (norm) {
+        noteTime(norm.closedAt || norm.lastAccessed);
+        closedTabs.push(norm);
+      }
+    }
+  });
 
   if (windows.length === 0 && closedWindows.length === 0 && closedTabs.length === 0) {
     throw new Error('Plist does not contain recognizable Safari SessionWindows or ClosedStates.');

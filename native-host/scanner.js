@@ -8,8 +8,9 @@ import path from 'node:path';
 import os from 'node:os';
 
 const CHROMIUM_FILE_RE = /^(Session|Tabs)_\d+$/;
-const FIREFOX_FILE_RE = /^(sessionstore|recovery|previous|upgrade).*\.jsonlz4$|^recovery\.baklz4$|^sessionstore\.js$/i;
+const FIREFOX_FILE_RE = /^(sessionstore|recovery|previous|upgrade).*\.jsonlz4$|^recovery\.baklz4$|^sessionstore\.js$|^places\.sqlite$/i;
 const SAFARI_FILES = new Set(['LastSession.plist', 'RecentlyClosedTabs.plist', 'CloudTabs.db']);
+const CHROMIUM_FALLBACK_FILES = new Set(['History']);
 
 export function getBrowserRoots({
   platform = process.platform,
@@ -107,6 +108,8 @@ function classifyFormat(filename) {
   }
   if (filename.toLowerCase().endsWith('.plist')) return 'safari-plist';
   if (filename === 'CloudTabs.db') return 'safari-cloudtabs';
+  if (filename === 'History') return 'chrome-history';
+  if (filename.toLowerCase() === 'places.sqlite') return 'firefox-places';
   return 'unknown';
 }
 
@@ -119,7 +122,10 @@ async function scanChromiumRoot(root) {
     const profileDir = path.join(root.dir, entry.name);
     const sessionsDir = path.join(profileDir, 'Sessions');
     const sessionEntries = await safeReaddir(sessionsDir);
-    if (sessionEntries.length === 0) continue;
+    const historyPath = path.join(profileDir, 'History');
+    const historyStat = await safeStat(historyPath);
+    const hasHistory = Boolean(historyStat && historyStat.isFile() && historyStat.size > 0);
+    if (sessionEntries.length === 0 && !hasHistory) continue;
 
     const profileLabel = await readChromiumProfileName(profileDir, entry.name);
 
@@ -138,6 +144,20 @@ async function scanChromiumRoot(root) {
         format: classifyFormat(file.name),
         size: stat.size,
         mtime: Math.floor(stat.mtimeMs),
+      });
+    }
+
+    // Also discover Chromium History SQLite database as fallback recovery source
+    if (hasHistory) {
+      results.push({
+        browser: root.browser,
+        engine: 'chromium',
+        profile: profileLabel,
+        name: 'History (fallback)',
+        path: historyPath,
+        format: 'chrome-history',
+        size: historyStat.size,
+        mtime: Math.floor(historyStat.mtimeMs),
       });
     }
   }
@@ -222,7 +242,8 @@ export async function scanBackupDirectory(rootDir, maxDepth = 5) {
         if (
           CHROMIUM_FILE_RE.test(entry.name) ||
           FIREFOX_FILE_RE.test(entry.name) ||
-          SAFARI_FILES.has(entry.name)
+          SAFARI_FILES.has(entry.name) ||
+          CHROMIUM_FALLBACK_FILES.has(entry.name)
         ) {
           const stat = await safeStat(fullPath);
           if (!stat || stat.size === 0) continue;
@@ -230,7 +251,11 @@ export async function scanBackupDirectory(rootDir, maxDepth = 5) {
           const format = classifyFormat(entry.name);
           results.push({
             browser: 'Backup Folder',
-            engine: format.startsWith('safari') ? 'safari' : format === 'mozlz4' ? 'firefox' : 'chromium',
+            engine: format.startsWith('safari')
+              ? 'safari'
+              : format === 'mozlz4' || format === 'firefox-places'
+                ? 'firefox'
+                : 'chromium',
             profile: path.dirname(rel) === '.' ? path.basename(rootDir) : path.dirname(rel),
             name: entry.name,
             path: fullPath,

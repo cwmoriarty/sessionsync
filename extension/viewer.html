@@ -23,7 +23,7 @@
         <h2 id="heading-backup">Backup Files</h2>
         <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Drop session files here or browse">
           <p class="drop-title">Drop session files here</p>
-          <p class="drop-hint"><code>.jsonlz4</code>, <code>Session_*</code>, <code>Tabs_*</code>, <code>.plist</code>, <code>CloudTabs.db</code>, or <code>.json</code></p>
+          <p class="drop-hint"><code>.jsonlz4</code>, <code>Session_*</code>, <code>Tabs_*</code>, <code>.plist</code>, <code>CloudTabs.db</code>, <code>History</code>, <code>places.sqlite</code>, or <code>.json</code></p>
           <input id="file-input" type="file" multiple hidden>
           <button id="browse-btn" type="button" class="btn btn-secondary btn-sm">Choose Files</button>
         </div>
@@ -64,22 +64,37 @@
 
         <details class="paths-drawer" id="mozilla-sync-drawer">
           <summary>Mozilla Cloud Sync (FxA)</summary>
-          <form id="mozilla-sync-form" class="sync-form">
-            <p class="paths-hint">Decrypts your Mozilla Sync 1.5 <code>tabs</code> collection locally with WebCrypto. Credentials are never stored.</p>
+          <div class="sync-form">
+            <p class="paths-hint">Sign in with Mozilla OAuth (PKCE + scoped keys) to decrypt synced Firefox tabs locally. Credentials stay in memory only.</p>
             <label class="field-label">
-              <span>FxA Access Token</span>
-              <input id="fxa-token" type="password" autocomplete="off" placeholder="Bearer access token">
+              <span>FxA OAuth Client ID</span>
+              <input id="fxa-client-id" type="text" autocomplete="off" placeholder="Mozilla OAuth client_id">
             </label>
-            <label class="field-label">
-              <span>X-KeyID</span>
-              <input id="fxa-key-id" type="text" autocomplete="off" placeholder="Timestamp-keyhash">
-            </label>
-            <label class="field-label">
-              <span>kSync Key (hex or base64)</span>
-              <input id="fxa-ksync" type="password" autocomplete="off" placeholder="64-char hex or base64">
-            </label>
-            <button id="fxa-connect-btn" type="submit" class="btn btn-primary btn-sm">Fetch Synced Tabs</button>
-          </form>
+            <div class="field-label">
+              <span>Extension Redirect URI</span>
+              <code id="fxa-redirect-uri" class="path-mini-code"></code>
+            </div>
+            <button id="fxa-oauth-btn" type="button" class="btn btn-primary btn-sm">Sign in with Mozilla</button>
+
+            <details class="manual-sync-details">
+              <summary>Manual Tokens</summary>
+              <form id="mozilla-sync-form" class="sync-form-inner">
+                <label class="field-label">
+                  <span>FxA Access Token</span>
+                  <input id="fxa-token" type="password" autocomplete="off" placeholder="Bearer access token">
+                </label>
+                <label class="field-label">
+                  <span>X-KeyID</span>
+                  <input id="fxa-key-id" type="text" autocomplete="off" placeholder="Timestamp-keyhash">
+                </label>
+                <label class="field-label">
+                  <span>kSync Key (hex or base64)</span>
+                  <input id="fxa-ksync" type="password" autocomplete="off" placeholder="64-char hex or base64">
+                </label>
+                <button id="fxa-connect-btn" type="submit" class="btn btn-secondary btn-sm">Fetch Synced Tabs</button>
+              </form>
+            </details>
+          </div>
         </details>
       </section>
     </aside>

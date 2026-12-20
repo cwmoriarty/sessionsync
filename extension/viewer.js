@@ -1,6 +1,11 @@
 import { parseSessionBuffer, sessionToMarkdown, diffSessions, dedupeTabs } from './parsers/index.js';
 import { TARGET_START_PATHS, detectClientOs } from './parsers/paths.js';
-import { fetchMozillaSyncedTabs } from './sync/mozilla-sync.js';
+import {
+  base64ToBytes,
+  createFxaOAuthRequest,
+  exchangeFxaCodeForSyncCredentials,
+  fetchMozillaSyncedTabs,
+} from './sync/mozilla-sync.js';
 
 const COPY_SVG = '<svg class="icon-copy" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
 const CHECK_SVG = '<svg class="icon-check" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
@@ -51,6 +56,9 @@ const els = {
   emptyState: document.getElementById('empty-state'),
   windowsContainer: document.getElementById('windows-container'),
   mozillaSyncForm: document.getElementById('mozilla-sync-form'),
+  fxaClientId: document.getElementById('fxa-client-id'),
+  fxaRedirectUri: document.getElementById('fxa-redirect-uri'),
+  fxaOauthBtn: document.getElementById('fxa-oauth-btn'),
   fxaToken: document.getElementById('fxa-token'),
   fxaKeyId: document.getElementById('fxa-key-id'),
   fxaKsync: document.getElementById('fxa-ksync'),
@@ -525,8 +533,20 @@ async function scanLocalProfiles(customDir = '') {
             showStatus(readRes?.error || `Failed to read ${file.name}`, true);
             return;
           }
-          setActiveSession(sourceId, readRes.session);
-          showStatus(`Loaded ${file.name} (${readRes.session.stats?.totalUrls ?? 0} tabs).`);
+          let session = readRes.session;
+          if (!session && readRes.rawBase64) {
+            try {
+              const rawBytes = base64ToBytes(readRes.rawBase64);
+              session = parseSessionBuffer(rawBytes, {
+                sourceName: readRes.sourceName || `${file.browser} (${file.profile}) — ${file.name}`,
+              });
+            } catch (err) {
+              showStatus(`Could not parse ${file.name}: ${err.message}`, true);
+              return;
+            }
+          }
+          setActiveSession(sourceId, session);
+          showStatus(`Loaded ${file.name} (${session.stats?.totalUrls ?? 0} tabs).`);
         },
       })
     );
@@ -701,6 +721,87 @@ els.exportJsonBtn.addEventListener('click', () => {
   if (!session) return;
   const json = JSON.stringify(session, null, 2);
   downloadTextFile('sessionsync-export.json', json, 'application/json;charset=utf-8');
+});
+
+if (els.fxaRedirectUri && chrome.identity?.getRedirectURL) {
+  try {
+    els.fxaRedirectUri.textContent = chrome.identity.getRedirectURL('fxa');
+  } catch {
+    els.fxaRedirectUri.textContent = 'chrome.identity unavailable';
+  }
+}
+
+els.fxaOauthBtn?.addEventListener('click', async () => {
+  const clientId = els.fxaClientId?.value.trim();
+  if (!clientId) {
+    showStatus('Enter a Mozilla FxA OAuth Client ID registered with the Extension Redirect URI.', true);
+    return;
+  }
+  if (!chrome.identity?.launchWebAuthFlow) {
+    showStatus('chrome.identity.launchWebAuthFlow is unavailable in this browser context.', true);
+    return;
+  }
+
+  // Request optional host permissions synchronously during the click gesture
+  if (chrome.permissions?.request) {
+    try {
+      const granted = await chrome.permissions.request({
+        origins: [
+          'https://*.services.mozilla.com/*',
+          'https://oauth.accounts.firefox.com/*',
+        ],
+      });
+      if (!granted) {
+        showStatus('Permission for Mozilla Sync endpoints was denied.', true);
+        return;
+      }
+    } catch (err) {
+      showStatus(`Permission request failed: ${err.message}`, true);
+      return;
+    }
+  }
+
+  els.fxaOauthBtn.disabled = true;
+  try {
+    const redirectUri = chrome.identity.getRedirectURL('fxa');
+    const oauthReq = await createFxaOAuthRequest({ clientId, redirectUri });
+    showStatus('Opening Mozilla Account sign-in…');
+
+    const responseUrl = await chrome.identity.launchWebAuthFlow({
+      url: oauthReq.authUrl,
+      interactive: true,
+    });
+    if (!responseUrl) {
+      throw new Error('Mozilla sign-in returned no redirect URL.');
+    }
+    const parsed = new URL(responseUrl);
+    if (parsed.searchParams.get('state') !== oauthReq.state) {
+      throw new Error('OAuth state mismatch; aborted for safety.');
+    }
+    const code = parsed.searchParams.get('code');
+    if (!code) {
+      throw new Error(parsed.searchParams.get('error_description') || 'Missing OAuth authorization code.');
+    }
+
+    showStatus('Exchanging OAuth code and decrypting scoped keys locally…');
+    const creds = await exchangeFxaCodeForSyncCredentials({
+      clientId,
+      code,
+      codeVerifier: oauthReq.codeVerifier,
+      redirectUri,
+      privateKey: oauthReq.keyPair.privateKey,
+    });
+
+    const session = await fetchMozillaSyncedTabs(creds);
+    state.mozillaSession = session;
+    await loadLiveSessions();
+    setActiveSession('live:mozilla-sync', session);
+    showStatus(`Decrypted ${session.stats.totalUrls} synced tab(s) from ${session.windows.length} Firefox device(s).`);
+  } catch (err) {
+    showStatus(`Mozilla sign-in failed: ${err.message}`, true);
+  } finally {
+    els.fxaOauthBtn.disabled = false;
+  }
 });
 
 els.mozillaSyncForm.addEventListener('submit', async (e) => {

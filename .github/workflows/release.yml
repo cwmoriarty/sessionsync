@@ -21,19 +21,37 @@ jobs:
         with:
           node-version: 22
 
-      - name: Run unit tests
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Run JS unit tests
         run: npm test
+
+      - name: Run Go helper tests
+        run: go test ./...
 
       - name: Build Chrome ZIP and Firefox XPI
         run: npm run build
 
+      - name: Cross-compile zero-Node sessionsync-host binaries
+        run: |
+          mkdir -p dist/bin
+          GOOS=darwin  GOARCH=arm64 go build -ldflags="-s -w" -o dist/bin/sessionsync-host-darwin-arm64 ./cmd/sessionsync-host
+          GOOS=darwin  GOARCH=amd64 go build -ldflags="-s -w" -o dist/bin/sessionsync-host-darwin-amd64 ./cmd/sessionsync-host
+          GOOS=linux   GOARCH=amd64 go build -ldflags="-s -w" -o dist/bin/sessionsync-host-linux-amd64 ./cmd/sessionsync-host
+          GOOS=linux   GOARCH=arm64 go build -ldflags="-s -w" -o dist/bin/sessionsync-host-linux-arm64 ./cmd/sessionsync-host
+          GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o dist/bin/sessionsync-host-windows-amd64.exe ./cmd/sessionsync-host
+
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: sessionsync-extension-packages
+          name: sessionsync-release-assets
           path: |
             dist/sessionsync-chrome-*.zip
             dist/sessionsync-firefox-*.xpi
+            dist/bin/sessionsync-host-*
 
       - name: Publish GitHub Release assets
         if: startsWith(github.ref, 'refs/tags/v')
@@ -41,10 +59,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
+          ASSETS=(dist/sessionsync-chrome-*.zip dist/sessionsync-firefox-*.xpi dist/bin/sessionsync-host-*)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/sessionsync-chrome-*.zip dist/sessionsync-firefox-*.xpi --clobber
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
           else
-            gh release create "$TAG" dist/sessionsync-chrome-*.zip dist/sessionsync-firefox-*.xpi \
+            gh release create "$TAG" "${ASSETS[@]}" \
               --title "SessionSync $TAG" \
               --generate-notes
           fi

@@ -89,6 +89,38 @@ test('Safari XML RecentlyClosedTabs.plist parses closed tabs and closed windows'
   assert.equal(session.closedWindows[0].tabs[0].url, 'https://developer.apple.com/');
 });
 
+test('Safari modern RecentlyClosedTabs.plist (ClosedTabOrWindowPersistentStates) parses closed tabs and windows', () => {
+  const plistBytes = buildBinaryPlist({
+    ClosedTabOrWindowPersistentStatesVersion: '1',
+    ClosedTabOrWindowPersistentStates: [
+      {
+        PersistentStateType: 0,
+        PersistentState: {
+          TabURL: 'https://sessionsync.app/',
+          TabTitle: 'SessionSync',
+          DateClosed: new Date('2026-12-16T10:00:00Z'),
+        },
+      },
+      {
+        PersistentStateType: 1,
+        PersistentState: {
+          DateClosed: new Date('2026-12-16T09:00:00Z'),
+          TabStates: [
+            { TabURL: 'https://github.com/cwmoriarty/sessionsync', TabTitle: 'Repo' },
+          ],
+        },
+      },
+    ],
+  });
+
+  const session = parseSessionBuffer(plistBytes, { sourceName: 'RecentlyClosedTabs.plist' });
+  assert.equal(session.format, 'safari-plist');
+  assert.equal(session.closedTabs.length, 1);
+  assert.equal(session.closedTabs[0].url, 'https://sessionsync.app/');
+  assert.equal(session.closedWindows.length, 1);
+  assert.equal(session.closedWindows[0].tabs[0].url, 'https://github.com/cwmoriarty/sessionsync');
+});
+
 test('Safari CloudTabs.db SQLite reader parses synced Apple devices and tabs', async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sessionsync-sqlite-'));
   const dbPath = path.join(tmpDir, 'CloudTabs.db');

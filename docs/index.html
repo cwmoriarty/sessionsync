@@ -25,11 +25,11 @@
 
     <section id="inspector" class="card" aria-labelledby="inspector-heading">
       <h2 id="inspector-heading">Local Backup File Inspector</h2>
-      <p class="muted">Drop a copied Firefox (<code>.jsonlz4</code>, <code>.baklz4</code>), Chrome/Chromium (<code>Session_*</code>, <code>Tabs_*</code>), Safari (<code>LastSession.plist</code>, <code>CloudTabs.db</code>), or JSON session file here. Parsing runs entirely in your browser—nothing is uploaded.</p>
+      <p class="muted">Drop a copied Firefox (<code>.jsonlz4</code>, <code>.baklz4</code>, <code>places.sqlite</code>), Chrome/Chromium (<code>Session_*</code>, <code>Tabs_*</code>, <code>History</code>), Safari (<code>LastSession.plist</code>, <code>CloudTabs.db</code>), or JSON session file here. Parsing runs entirely in your browser—nothing is uploaded.</p>
 
       <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Drop a session file or choose one from disk">
         <p><strong>Drop a session file here</strong></p>
-        <p class="muted">Supports Firefox <code>sessionstore.jsonlz4</code>, Chrome/Brave/Edge/Arc <code>Session_*</code> / <code>Tabs_*</code> (with Tab Groups), and Safari <code>LastSession.plist</code> / <code>CloudTabs.db</code></p>
+        <p class="muted">Supports Firefox <code>sessionstore.jsonlz4</code> / <code>places.sqlite</code>, Chrome/Brave/Edge/Arc <code>Session_*</code> / <code>Tabs_*</code> / <code>History</code>, and Safari <code>LastSession.plist</code> / <code>CloudTabs.db</code></p>
         <input id="file-input" type="file" hidden>
         <button id="browse-btn" type="button" class="btn btn-primary btn-sm">Choose File</button>
       </div>
@@ -97,8 +97,10 @@
 
       <p class="muted">You can also scan, dump, or diff sessions directly from the terminal with <code>sessionsync scan</code>, <code>sessionsync dump &lt;file&gt; --markdown</code>, and <code>sessionsync diff &lt;backup&gt; &lt;current&gt;</code>.</p>
 
-      <h3>Pre-Built Extension Packages</h3>
-      <p class="muted">Download ready-to-load packages from <a href="https://github.com/cwmoriarty/sessionsync/releases/latest">GitHub Releases</a>: <code>sessionsync-chrome-*.zip</code> (Chrome, Brave, Edge, Arc) and <code>sessionsync-firefox-*.xpi</code> (Firefox).</p>
+      <h3>Pre-Built Extension &amp; Zero-Node Helper Packages</h3>
+      <p class="muted">Download ready-to-load extension packages and standalone zero-Node <code>sessionsync-host</code> binaries (macOS, Linux, Windows) from <a href="https://github.com/cwmoriarty/sessionsync/releases/latest">GitHub Releases</a>:</p>
+      <pre><code># Zero-Node standalone helper (after downloading sessionsync-host for your OS)
+./sessionsync-host --install --chrome-id &lt;extension-id&gt;</code></pre>
 
       <h3>From Source / Windows</h3>
       <p class="muted">Clone <a href="https://github.com/cwmoriarty/sessionsync"><code>cwmoriarty/sessionsync</code></a>, load <code>extension/</code> unpacked, then register the helper:</p>
@@ -151,6 +153,11 @@
       </nav>
     </footer>
   </main>
+
+  <div class="libleft">
+    <div class="libleft-brand">👨‍💻 <a href="https://cwmoriarty.com">cwmoriarty.com</a></div>
+    <a class="libleft-updated" href="https://github.com/cwmoriarty/sessionsync/commit/be61d5c" target="_blank" rel="noopener noreferrer"><span>Updated</span><span class="tabular">2026-12-19 21:45</span></a>
+  </div>
 
   <script type="module" src="app.js"></script>
 </body>

@@ -10,23 +10,26 @@ Website & local backup inspector: **[sessionsync.app](https://sessionsync.app)**
 - **Inspect copied backup files** via drag-and-drop in the extension or on `sessionsync.app` (with copyable OS-specific Target Start Paths for the file picker).
 - **Session Diff & Deduplicated Recovery:** Compare any backup file against your currently open browser tabs—or another backup—to show only missing tabs and restore them without duplicates.
 - **Chrome Tab Groups:** Decodes Chrome SNSS tab group metadata (`commands 25/27`) and recreates tab group names and colors when restoring windows.
-- **View live & cloud-synced sessions:** Uses `chrome.sessions` (recently closed + synced devices) and includes optional local-decryption **Mozilla Cloud Sync** (FxA Sync 1.5).
+- **View live & cloud-synced sessions:** Uses `chrome.sessions` (recently closed + synced devices) and includes optional **Mozilla Cloud Sync** (FxA OAuth PKCE + local Sync 1.5 decryption).
+- **Zero-Node standalone helper:** Cross-compiled Go `sessionsync-host` binaries for macOS (arm64/amd64), Linux (amd64/arm64), and Windows (amd64) on GitHub Releases, plus Homebrew (`brew install cwmoriarty/tap/sessionsync`).
 - **Supported formats:**
-  - Firefox `sessionstore.jsonlz4`, `recovery.jsonlz4`, `recovery.baklz4`, `previous.jsonlz4`, `upgrade.jsonlz4-*`, and `sessionstore.js`
-  - Chrome / Chromium `Sessions/Session_*` and `Sessions/Tabs_*` (SNSS v1 and v3, including Tab Groups)
-  - Safari `LastSession.plist`, `RecentlyClosedTabs.plist` (binary/XML plist), and `CloudTabs.db` (iCloud Tabs SQLite)
+  - Firefox `sessionstore.jsonlz4`, `recovery.jsonlz4`, `recovery.baklz4`, `previous.jsonlz4`, `upgrade.jsonlz4-*`, `sessionstore.js`, and fallback `places.sqlite`
+  - Chrome / Chromium `Sessions/Session_*`, `Sessions/Tabs_*` (SNSS v1/v3 with Tab Groups), and fallback `History`
+  - Safari `LastSession.plist`, `RecentlyClosedTabs.plist` (legacy & modern macOS binary/XML plist), and `CloudTabs.db` (iCloud Tabs SQLite)
   - Plain JSON session exports
 - **Direct recovery & export:** Open single tabs, open selected tabs, restore full windows with tab groups, or export to Markdown / JSON.
 
 ## Project Layout
 
 - `extension/` — Manifest V3 browser extension (`manifest.json`, `background.js`, `viewer.*`, pure-JS `parsers/`, `sync/mozilla-sync.js`, PNG `icons/`)
+- `cmd/sessionsync-host/` — Zero-Node standalone Go Native Messaging helper & self-installer (`--install`, `--uninstall`, `--scan`)
 - `native-host/` — Node.js Native Messaging host (`host.js`, `scanner.js`) and installers (`install.sh`, `install.ps1`, `uninstall.sh`)
 - `bin/sessionsync.js` — Cross-platform CLI (`scan`, `dump`, `diff`, `install-host`, `uninstall-host`, `extension-path`)
 - `docs/` — Static site for `sessionsync.app` (includes client-side backup inspector, diff tool, Target Start Paths, and privacy policy)
-- `scripts/` — Zero-dependency PNG icon generator (`generate-icons.mjs`) and Chrome ZIP / Firefox XPI packager (`build-extensions.mjs`)
+- `scripts/` — Zero-dependency PNG icon generator (`generate-icons.mjs`), Chrome ZIP / Firefox XPI packager (`build-extensions.mjs`), and headless Chrome store asset generator (`generate-store-assets.mjs`)
+- `store-assets/` — Ready-to-upload 1280×800 screenshots and 440×280 promo tile for CWS / AMO
 - `CHROMEWEBSTORE.md` — Store listing metadata, permission justifications, and submission checklist
-- `tests/` — Unit tests for `mozLz40`, Chrome SNSS + Tab Groups, Safari plist/SQLite, session diffing, Mozilla Sync crypto, profile scanner, CLI, and Native Messaging framing
+- `tests/` — Unit tests for `mozLz40`, Chrome SNSS + Tab Groups, Safari plist/SQLite, Chrome History & Firefox places.sqlite, session diffing, Mozilla Sync OAuth/crypto, profile scanner, CLI, and Native Messaging framing
 
 ## Setup
 

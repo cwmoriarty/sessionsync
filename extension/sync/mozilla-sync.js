@@ -13,6 +13,8 @@ import { computeSessionStats } from '../parsers/index.js';
 
 export const MOZILLA_TOKEN_SERVER = 'https://token.services.mozilla.com/1.0/sync/1.5';
 export const MOZILLA_OLDSYNC_SCOPE = 'https://identity.mozilla.com/apps/oldsync';
+export const MOZILLA_FXA_AUTH_ENDPOINT = 'https://accounts.firefox.com/authorization';
+export const MOZILLA_FXA_TOKEN_ENDPOINT = 'https://oauth.accounts.firefox.com/v1/token';
 const OLDSYNC_HKDF_INFO = 'identity.mozilla.com/picl/v1/oldsync';
 
 const encoder = new TextEncoder();
@@ -25,6 +27,10 @@ export function bytesToBase64(bytes) {
   let bin = '';
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
   return btoa(bin);
+}
+
+export function bytesToBase64Url(bytes) {
+  return bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 export function base64ToBytes(b64) {
@@ -303,6 +309,212 @@ export function normalizeMozillaSyncedTabs(clientRecords, sourceName = 'Mozilla 
   return {
     ...session,
     stats: computeSessionStats(session),
+  };
+}
+
+function concatBytes(...arrays) {
+  const total = arrays.reduce((sum, a) => sum + a.length, 0);
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const a of arrays) {
+    out.set(a, pos);
+    pos += a.length;
+  }
+  return out;
+}
+
+function uint32BE(n) {
+  const b = new Uint8Array(4);
+  new DataView(b.buffer).setUint32(0, n, false);
+  return b;
+}
+
+/**
+ * RFC 7518 Section 4.6.2 Concat KDF for JWE ECDH-ES + A256GCM (256-bit CEK).
+ */
+async function concatKdfSha256(sharedSecret, algId = 'A256GCM', keyBits = 256) {
+  const algBytes = encoder.encode(algId);
+  const otherInfo = concatBytes(
+    uint32BE(algBytes.length),
+    algBytes,
+    uint32BE(0), // PartyUInfo (empty)
+    uint32BE(0), // PartyVInfo (empty)
+    uint32BE(keyBits)
+  );
+  const roundInput = concatBytes(uint32BE(1), sharedSecret, otherInfo);
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', roundInput));
+  return hash.subarray(0, keyBits / 8);
+}
+
+/**
+ * Create an FxA OAuth 2.0 PKCE + Scoped Keys authorization request.
+ * Returns { authUrl, state, codeVerifier, keyPair, publicJwk }.
+ */
+export async function createFxaOAuthRequest({
+  clientId,
+  redirectUri,
+  authEndpoint = MOZILLA_FXA_AUTH_ENDPOINT,
+  scope = `profile ${MOZILLA_OLDSYNC_SCOPE}`,
+}) {
+  if (!clientId || !redirectUri) {
+    throw new Error('FxA OAuth requires both clientId and redirectUri.');
+  }
+
+  const codeVerifier = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const challengeDigest = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(codeVerifier)));
+  const codeChallenge = bytesToBase64Url(challengeDigest);
+  const state = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(16)));
+
+  const keyPair = await crypto.subtle.generateKey(
+    { name: 'ECDH', namedCurve: 'P-256' },
+    true,
+    ['deriveBits']
+  );
+  const rawPub = await crypto.subtle.exportKey('jwk', keyPair.publicKey);
+  const publicJwk = { kty: rawPub.kty, crv: rawPub.crv, x: rawPub.x, y: rawPub.y };
+  const keysJwk = bytesToBase64Url(encoder.encode(JSON.stringify(publicJwk)));
+
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    scope,
+    state,
+    response_type: 'code',
+    access_type: 'online',
+    code_challenge: codeChallenge,
+    code_challenge_method: 'S256',
+    keys_jwk: keysJwk,
+  });
+
+  return {
+    authUrl: `${authEndpoint}?${params.toString()}`,
+    state,
+    codeVerifier,
+    keyPair,
+    publicJwk,
+  };
+}
+
+/**
+ * Decrypt an FxA OAuth `keys_jwe` (JWE Compact Serialization: ECDH-ES + A256GCM).
+ */
+export async function decryptFxaKeysJwe(jweCompact, privateKey) {
+  const parts = String(jweCompact || '').split('.');
+  if (parts.length !== 5) {
+    throw new Error('Invalid keys_jwe compact serialization (expected 5 segments).');
+  }
+  const [headerB64, , ivB64, ciphertextB64, tagB64] = parts;
+  const header = JSON.parse(decoder.decode(base64ToBytes(headerB64)));
+  if (header.alg !== 'ECDH-ES' || header.enc !== 'A256GCM' || !header.epk) {
+    throw new Error(`Unsupported keys_jwe algorithm: alg=${header.alg}, enc=${header.enc}.`);
+  }
+
+  const epk = await crypto.subtle.importKey(
+    'jwk',
+    { kty: 'EC', crv: 'P-256', x: header.epk.x, y: header.epk.y },
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    []
+  );
+
+  const sharedBits = await crypto.subtle.deriveBits({ name: 'ECDH', public: epk }, privateKey, 256);
+  const cek = await concatKdfSha256(new Uint8Array(sharedBits), 'A256GCM', 256);
+  const aesKey = await crypto.subtle.importKey('raw', cek, { name: 'AES-GCM' }, false, ['decrypt']);
+
+  const combined = concatBytes(base64ToBytes(ciphertextB64), base64ToBytes(tagB64));
+  const plainBuf = await crypto.subtle.decrypt(
+    {
+      name: 'AES-GCM',
+      iv: base64ToBytes(ivB64),
+      additionalData: encoder.encode(headerB64),
+      tagLength: 128,
+    },
+    aesKey,
+    combined
+  );
+  return JSON.parse(decoder.decode(new Uint8Array(plainBuf)));
+}
+
+/**
+ * Encrypt a scoped key bundle into FxA-compatible `keys_jwe` (ECDH-ES + A256GCM) for tests.
+ */
+export async function encryptFxaKeysJwe(bundleObj, recipientPublicJwk) {
+  const ephem = await crypto.subtle.generateKey(
+    { name: 'ECDH', namedCurve: 'P-256' },
+    true,
+    ['deriveBits']
+  );
+  const ephemPubRaw = await crypto.subtle.exportKey('jwk', ephem.publicKey);
+  const epk = { kty: 'EC', crv: 'P-256', x: ephemPubRaw.x, y: ephemPubRaw.y };
+  const recipientKey = await crypto.subtle.importKey(
+    'jwk',
+    { kty: 'EC', crv: 'P-256', x: recipientPublicJwk.x, y: recipientPublicJwk.y },
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    []
+  );
+
+  const sharedBits = await crypto.subtle.deriveBits({ name: 'ECDH', public: recipientKey }, ephem.privateKey, 256);
+  const cek = await concatKdfSha256(new Uint8Array(sharedBits), 'A256GCM', 256);
+  const aesKey = await crypto.subtle.importKey('raw', cek, { name: 'AES-GCM' }, false, ['encrypt']);
+
+  const headerB64 = bytesToBase64Url(
+    encoder.encode(JSON.stringify({ alg: 'ECDH-ES', enc: 'A256GCM', epk }))
+  );
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv, additionalData: encoder.encode(headerB64), tagLength: 128 },
+      aesKey,
+      encoder.encode(JSON.stringify(bundleObj))
+    )
+  );
+  const ciphertext = encrypted.subarray(0, encrypted.length - 16);
+  const tag = encrypted.subarray(encrypted.length - 16);
+  return `${headerB64}..${bytesToBase64Url(iv)}.${bytesToBase64Url(ciphertext)}.${bytesToBase64Url(tag)}`;
+}
+
+/**
+ * Exchange an FxA OAuth authorization code + PKCE verifier for access_token and decrypted oldsync kSync/kid.
+ */
+export async function exchangeFxaCodeForSyncCredentials({
+  clientId,
+  code,
+  codeVerifier,
+  redirectUri,
+  privateKey,
+  tokenEndpoint = MOZILLA_FXA_TOKEN_ENDPOINT,
+  fetchImpl = globalThis.fetch,
+}) {
+  const res = await fetchImpl(tokenEndpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_id: clientId,
+      code,
+      code_verifier: codeVerifier,
+      grant_type: 'authorization_code',
+      redirect_uri: redirectUri,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Mozilla OAuth token exchange returned HTTP ${res.status}.`);
+  }
+  const tokenJson = await res.json();
+  if (!tokenJson.access_token || !tokenJson.keys_jwe) {
+    throw new Error('Mozilla OAuth response did not include access_token and keys_jwe.');
+  }
+
+  const scopedKeys = await decryptFxaKeysJwe(tokenJson.keys_jwe, privateKey);
+  const oldsync = scopedKeys?.[MOZILLA_OLDSYNC_SCOPE];
+  if (!oldsync?.k || !oldsync?.kid) {
+    throw new Error('Decrypted keys_jwe did not contain oldsync scoped key.');
+  }
+
+  return {
+    accessToken: tokenJson.access_token,
+    keyId: oldsync.kid,
+    kSync: oldsync.k,
   };
 }
 

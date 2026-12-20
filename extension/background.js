@@ -74,6 +74,10 @@ function callNativeHost(payload) {
         chunks[msg.chunkIndex] = msg.data;
         const received = chunks.filter((c) => typeof c === 'string').length;
         if (received === expectedChunks) {
+          if (msg.rawChunk) {
+            finish({ ok: true, rawBase64: chunks.join(''), sourceName: msg.sourceName });
+            return;
+          }
           try {
             const session = JSON.parse(chunks.join(''));
             finish({ ok: true, session });

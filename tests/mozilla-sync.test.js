@@ -1,12 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MOZILLA_OLDSYNC_SCOPE,
   buildHawkHeader,
   bytesToBase64,
+  bytesToBase64Url,
   bytesToHex,
+  createFxaOAuthRequest,
+  decryptFxaKeysJwe,
   decryptSyncPayload,
   deriveSyncRootKeys,
+  encryptFxaKeysJwe,
   encryptSyncPayload,
+  exchangeFxaCodeForSyncCredentials,
   fetchMozillaSyncedTabs,
 } from '../extension/sync/mozilla-sync.js';
 
@@ -113,4 +119,56 @@ test('fetchMozillaSyncedTabs fetches Token Server, decrypts crypto/keys and stor
   assert.equal(session.windows[0].tabs.length, 2);
   assert.equal(session.windows[0].tabs[0].url, 'https://sessionsync.app/');
   assert.equal(session.windows[0].tabs[0].historyCount, 2);
+});
+
+test('FxA OAuth PKCE request, ECDH-ES A256GCM keys_jwe decryption, and code exchange work end-to-end', async () => {
+  const req = await createFxaOAuthRequest({
+    clientId: 'test-client-id',
+    redirectUri: 'https://example.chromiumapp.org/fxa',
+  });
+  const authUrl = new URL(req.authUrl);
+  assert.equal(authUrl.searchParams.get('client_id'), 'test-client-id');
+  assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
+  assert.ok(authUrl.searchParams.get('keys_jwk'));
+
+  const kSync = new Uint8Array(64).fill(0x5a);
+  const jwe = await encryptFxaKeysJwe(
+    {
+      [MOZILLA_OLDSYNC_SCOPE]: {
+        kty: 'oct',
+        scope: MOZILLA_OLDSYNC_SCOPE,
+        k: bytesToBase64Url(kSync),
+        kid: '1734200000-testkid',
+      },
+    },
+    req.publicJwk
+  );
+
+  const bundle = await decryptFxaKeysJwe(jwe, req.keyPair.privateKey);
+  assert.equal(bundle[MOZILLA_OLDSYNC_SCOPE].kid, '1734200000-testkid');
+
+  const creds = await exchangeFxaCodeForSyncCredentials({
+    clientId: 'test-client-id',
+    code: 'auth-code-123',
+    codeVerifier: req.codeVerifier,
+    redirectUri: 'https://example.chromiumapp.org/fxa',
+    privateKey: req.keyPair.privateKey,
+    fetchImpl: async (url, init) => {
+      assert.ok(url.includes('/v1/token'));
+      const body = JSON.parse(init.body);
+      assert.equal(body.code, 'auth-code-123');
+      assert.equal(body.code_verifier, req.codeVerifier);
+      return {
+        ok: true,
+        json: async () => ({
+          access_token: 'oauth-access-token',
+          keys_jwe: jwe,
+        }),
+      };
+    },
+  });
+
+  assert.equal(creds.accessToken, 'oauth-access-token');
+  assert.equal(creds.keyId, '1734200000-testkid');
+  assert.equal(creds.kSync, bytesToBase64Url(kSync));
 });

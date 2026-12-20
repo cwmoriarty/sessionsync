@@ -815,6 +815,25 @@ code {
   gap: 8px;
 }
 
+.manual-sync-details {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+
+.manual-sync-details > summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.sync-form-inner {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
 .field-label {
   display: flex;
   flex-direction: column;
