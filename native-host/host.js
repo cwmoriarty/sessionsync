@@ -8,11 +8,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { scanProfiles } from './scanner.js';
+import { scanProfiles, isAllowedSessionFilename } from './scanner.js';
 import { parseSessionBuffer } from '../extension/parsers/index.js';
 
 export const HOST_NAME = 'com.sessionsync.host';
-export const HOST_VERSION = '0.3.0';
+export const HOST_VERSION = '0.3.1';
 export const MAX_FILE_BYTES = 64 * 1024 * 1024; // 64 MB read safety cap
 export const CHUNK_CHAR_LIMIT = 650_000; // Safely below Chrome/Firefox 1 MB Native Messaging limit
 
@@ -90,7 +90,19 @@ export async function handleRequest(msg) {
         return [{ id, ok: false, error: 'Missing file path.' }];
       }
 
-      const resolved = path.resolve(filePath);
+      const requestedPath = path.resolve(filePath);
+      const resolved = await fs.realpath(requestedPath);
+      const baseName = path.basename(resolved);
+      if (!isAllowedSessionFilename(path.basename(requestedPath)) || !isAllowedSessionFilename(baseName)) {
+        return [
+          {
+            id,
+            ok: false,
+            error: `Access denied: "${baseName}" is not an allowed browser session or history file.`,
+          },
+        ];
+      }
+
       const stat = await fs.stat(resolved);
       if (!stat.isFile()) {
         return [{ id, ok: false, error: 'Target path is not a regular file.' }];
@@ -101,7 +113,7 @@ export async function handleRequest(msg) {
 
       const buf = await fs.readFile(resolved);
       const session = parseSessionBuffer(buf, {
-        sourceName: msg.sourceName || path.basename(resolved),
+        sourceName: msg.sourceName || baseName,
       });
 
       const payload = { id, ok: true, session };
@@ -136,20 +148,26 @@ export async function handleRequest(msg) {
 function startStdioHost() {
   let chain = Promise.resolve();
 
-  const writeResponse = (obj) => {
-    process.stdout.write(encodeNativeMessage(obj));
-  };
+  const writeResponse = (obj) =>
+    new Promise((resolve, reject) => {
+      const frame = encodeNativeMessage(obj);
+      const ok = process.stdout.write(frame, (err) => {
+        if (err) reject(err);
+      });
+      if (ok) resolve();
+      else process.stdout.once('drain', resolve);
+    });
 
   const decode = createMessageDecoder((msg) => {
     chain = chain
       .then(async () => {
         const responses = await handleRequest(msg);
         for (const res of responses) {
-          writeResponse(res);
+          await writeResponse(res);
         }
       })
-      .catch((err) => {
-        writeResponse({ id: msg?.id ?? null, ok: false, error: err?.message || String(err) });
+      .catch(async (err) => {
+        await writeResponse({ id: msg?.id ?? null, ok: false, error: err?.message || String(err) });
       });
   });
 
@@ -157,13 +175,16 @@ function startStdioHost() {
     try {
       decode(chunk);
     } catch (err) {
-      writeResponse({ ok: false, error: err?.message || String(err) });
-      process.exit(1);
+      chain = chain.then(() => writeResponse({ ok: false, error: err?.message || String(err) }));
+      process.exitCode = 1;
+      process.stdin.pause();
     }
   });
 
   process.stdin.on('end', () => {
-    chain.finally(() => process.exit(0));
+    chain.finally(() => {
+      process.stdout.end();
+    });
   });
 }
 

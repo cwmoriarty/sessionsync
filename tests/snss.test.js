@@ -184,3 +184,25 @@ test('SNSS parser decodes Chrome Tab Groups (commands 25 and 27)', () => {
   assert.equal(tab.group.color, 'green');
   assert.equal(tab.group.collapsed, false);
 });
+
+test('SNSS SetTabGroup decodes cleanly even when 64-bit struct padding bytes are non-zero', () => {
+  const high = 0xaaaa111122223333n;
+  const low = 0xbbbb444455556666n;
+  const groupPayload = buildSetTabGroupPayload({ tabId: 7, high, low, hasGroup: true });
+  // Simulate non-zero C++ stack padding at bytes 4..7
+  groupPayload[4] = 0xde;
+  groupPayload[5] = 0xad;
+  groupPayload[6] = 0xbe;
+  groupPayload[7] = 0xef;
+
+  const snss = buildSnssBuffer([
+    { id: 0, payload: i32Pair(1, 7) },
+    { id: 6, payload: buildNavigationPickle({ tabId: 7, navIndex: 0, url: 'https://sessionsync.app/', title: 'App' }) },
+    { id: 25, payload: groupPayload },
+    { id: 27, payload: buildTabGroupMetadata2Pickle({ high, low, title: 'Padded', color: 6, collapsed: true }) },
+  ]);
+  const session = parseSessionBuffer(snss, { sourceName: 'Session_777' });
+  assert.equal(session.windows[0].tabs[0].group?.title, 'Padded');
+  assert.equal(session.windows[0].tabs[0].group?.color, 'purple');
+  assert.equal(session.windows[0].tabs[0].group?.collapsed, true);
+});

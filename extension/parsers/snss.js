@@ -57,7 +57,7 @@ class PickleReader {
     const payloadSize = this.view.getUint32(0, true);
     this.offset = 4;
     this.end = Math.min(bytes.length, 4 + payloadSize);
-    this.valid = payloadSize > 0 && payloadSize <= bytes.length - 4 + 4;
+    this.valid = payloadSize > 0 && payloadSize <= bytes.length;
   }
 
   remaining() {
@@ -100,7 +100,7 @@ class PickleReader {
 
   readString16() {
     const charLen = this.readUint32();
-    if (charLen === null) return null;
+    if (charLen === null || charLen > 10_000_000) return null;
     const byteLen = charLen * 2;
     if (byteLen > this.remaining()) return null;
     const slice = this.bytes.subarray(this.offset, this.offset + byteLen);
@@ -146,7 +146,8 @@ function parseSetTabGroupPayload(payload) {
 
   const isZeroToken = high === 0n && low === 0n;
   let hasGroup = !isZeroToken;
-  if (payload.length >= 25 && payload[4] === 0 && payload[5] === 0 && payload[6] === 0 && payload[7] === 0) {
+  if (payload.length >= 25) {
+    // 64-bit aligned Chromium SetTabGroupPayload: tab_id@0, pad@4..7, high@8..15, low@16..23, has_group@24
     hasGroup = payload[24] !== 0 && !isZeroToken;
   } else if (payload.length === 24) {
     const flag = readInt32LE(payload, 4);

@@ -56,6 +56,19 @@ test('handleRequest processes ping and read_file on a mozLz4 session file', asyn
     const [readRes] = await handleRequest({ id: 'r1', type: 'read_file', path: filePath });
     assert.equal(readRes.ok, true);
     assert.equal(readRes.session.windows[0].tabs[0].url, 'https://sessionsync.app/');
+
+    // Security: reject arbitrary non-session files and symlinks pointing to non-session files
+    const secretPath = path.join(tmpDir, 'secrets.json');
+    await fs.writeFile(secretPath, JSON.stringify({ secret: 'top-secret' }));
+    const [denyDirect] = await handleRequest({ id: 'r2', type: 'read_file', path: secretPath });
+    assert.equal(denyDirect.ok, false);
+    assert.match(denyDirect.error, /Access denied/);
+
+    const symlinkPath = path.join(tmpDir, 'previous.jsonlz4');
+    await fs.symlink(secretPath, symlinkPath);
+    const [denySymlink] = await handleRequest({ id: 'r3', type: 'read_file', path: symlinkPath });
+    assert.equal(denySymlink.ok, false);
+    assert.match(denySymlink.error, /Access denied/);
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true });
   }

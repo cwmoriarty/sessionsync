@@ -172,3 +172,41 @@ test('FxA OAuth PKCE request, ECDH-ES A256GCM keys_jwe decryption, and code exch
   assert.equal(creds.keyId, '1734200000-testkid');
   assert.equal(creds.kSync, bytesToBase64Url(kSync));
 });
+
+test('fetchMozillaSyncedTabs skips corrupted device BSO with warning while returning valid devices', async () => {
+  const kSync = new Uint8Array(32).fill(0xcd);
+  const rootKeys = await deriveSyncRootKeys(kSync);
+  const tabKeys = { encKey: new Uint8Array(32).fill(0x33), hmacKey: new Uint8Array(32).fill(0x44) };
+
+  const encryptedKeys = await encryptSyncPayload(
+    { default: [bytesToBase64(tabKeys.encKey), bytesToBase64(tabKeys.hmacKey)], collections: {} },
+    rootKeys
+  );
+  const goodClient = await encryptSyncPayload(
+    { id: 'good-1', clientName: 'Desktop', tabs: [{ title: 'OK', urlHistory: ['https://sessionsync.app/'] }] },
+    tabKeys
+  );
+  const badClient = JSON.stringify({ ciphertext: 'AAAA', IV: 'AAAAAAAAAAAAAAAAAAAAAA==', hmac: '00'.repeat(32) });
+
+  const session = await fetchMozillaSyncedTabs({
+    apiEndpoint: 'https://sync-1.services.mozilla.com/1.5/1',
+    hawkId: 'id',
+    hawkKey: 'key',
+    kSync: bytesToHex(kSync),
+    fetchImpl: async (url) => {
+      if (url.endsWith('/crypto/keys')) return { ok: true, json: async () => ({ payload: encryptedKeys }) };
+      return {
+        ok: true,
+        json: async () => [
+          { id: 'bad-1', payload: badClient },
+          { id: 'good-1', payload: goodClient },
+        ],
+      };
+    },
+  });
+
+  assert.equal(session.windows.length, 1);
+  assert.equal(session.windows[0].title, 'Desktop');
+  assert.equal(session.warnings.length, 1);
+  assert.match(session.warnings[0], /bad-1/);
+});

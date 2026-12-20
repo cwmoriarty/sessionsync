@@ -112,6 +112,9 @@ export function openSqliteReadOnly(bytes) {
   const pageSize = rawPageSize === 1 ? 65536 : rawPageSize;
   const reservedSpace = bytes[20];
   const usableSize = pageSize - reservedSpace;
+  if (pageSize < 512 || (pageSize & (pageSize - 1)) !== 0 || usableSize < 64) {
+    throw new Error(`Invalid SQLite page size (${pageSize}) or usable size (${usableSize}).`);
+  }
   const textEncoding = view.getUint32(56, false) || 1;
   const totalPages = Math.floor(bytes.length / pageSize);
 
@@ -122,14 +125,21 @@ export function openSqliteReadOnly(bytes) {
   }
 
   function assemblePayload(page, localOffset, totalPayloadSize) {
+    if (totalPayloadSize <= 0 || totalPayloadSize > bytes.length || localOffset < 0 || localOffset >= page.length) {
+      return new Uint8Array(0);
+    }
     const maxLocal = usableSize - 35;
     if (totalPayloadSize <= maxLocal) {
-      return page.subarray(localOffset, localOffset + totalPayloadSize);
+      const end = Math.min(page.length, localOffset + totalPayloadSize);
+      return page.subarray(localOffset, end);
     }
 
     const minLocal = Math.floor(((usableSize - 12) * 32) / 255) - 23;
     const k = minLocal + ((totalPayloadSize - minLocal) % (usableSize - 4));
     const localSize = k <= maxLocal ? k : minLocal;
+    if (localSize < 0 || localOffset + localSize + 4 > page.length) {
+      return new Uint8Array(0);
+    }
 
     const out = new Uint8Array(totalPayloadSize);
     out.set(page.subarray(localOffset, localOffset + localSize), 0);
@@ -146,16 +156,19 @@ export function openSqliteReadOnly(bytes) {
       const ovView = new DataView(ov.buffer, ov.byteOffset, ov.byteLength);
       overflowPage = ovView.getUint32(0, false);
       const copyLen = Math.min(usableSize - 4, totalPayloadSize - written);
+      if (4 + copyLen > ov.length) break;
       out.set(ov.subarray(4, 4 + copyLen), written);
       written += copyLen;
     }
 
-    return out;
+    return written === totalPayloadSize ? out : out.subarray(0, written);
   }
 
   function decodeRecord(payload) {
+    if (!payload || payload.length === 0) return [];
     const hdr = readVarint(payload, 0);
     const headerSize = Number(hdr.value);
+    if (headerSize < 1 || headerSize > payload.length) return [];
     let pos = hdr.next;
     const serialTypes = [];
 
@@ -173,24 +186,31 @@ export function openSqliteReadOnly(bytes) {
       if (st === 0) {
         values.push(null);
       } else if (st === 1) {
+        if (bodyPos + 1 > payload.length) break;
         values.push(readSignedIntBE(payload, bodyPos, 1));
         bodyPos += 1;
       } else if (st === 2) {
+        if (bodyPos + 2 > payload.length) break;
         values.push(readSignedIntBE(payload, bodyPos, 2));
         bodyPos += 2;
       } else if (st === 3) {
+        if (bodyPos + 3 > payload.length) break;
         values.push(readSignedIntBE(payload, bodyPos, 3));
         bodyPos += 3;
       } else if (st === 4) {
+        if (bodyPos + 4 > payload.length) break;
         values.push(readSignedIntBE(payload, bodyPos, 4));
         bodyPos += 4;
       } else if (st === 5) {
+        if (bodyPos + 6 > payload.length) break;
         values.push(readSignedIntBE(payload, bodyPos, 6));
         bodyPos += 6;
       } else if (st === 6) {
+        if (bodyPos + 8 > payload.length) break;
         values.push(readSignedIntBE(payload, bodyPos, 8));
         bodyPos += 8;
       } else if (st === 7) {
+        if (bodyPos + 8 > payload.length) break;
         values.push(pv.getFloat64(bodyPos, false));
         bodyPos += 8;
       } else if (st === 8) {
@@ -199,10 +219,12 @@ export function openSqliteReadOnly(bytes) {
         values.push(1);
       } else if (st >= 12 && st % 2 === 0) {
         const len = (st - 12) / 2;
+        if (bodyPos + len > payload.length) break;
         values.push(payload.subarray(bodyPos, bodyPos + len));
         bodyPos += len;
       } else if (st >= 13 && st % 2 === 1) {
         const len = (st - 13) / 2;
+        if (bodyPos + len > payload.length) break;
         values.push(decodeText(payload.subarray(bodyPos, bodyPos + len), textEncoding));
         bodyPos += len;
       } else {

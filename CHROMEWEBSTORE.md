@@ -101,14 +101,15 @@ https://sessionsync.app/privacy.html
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 0.3.0 | 2026-12-19 | Added Chrome History & Firefox places.sqlite fallback parsers, modern macOS Safari RecentlyClosedTabs.plist support, Mozilla Account OAuth PKCE flow, zero-Node Go standalone helper binaries, and store screenshots/promo tile. | Ready for upload |
+| 0.3.1 | 2026-12-19 | Security & quality audit: strict Native Messaging file/symlink allowlist, parser bounds hardening, Firefox 137+ native Tab Groups, zero-innerHTML AMO compliance, resilient Mozilla Sync decryption, and mobile sidebar layout fix. | Ready for upload |
+| 0.3.0 | 2026-12-19 | Added Chrome History & Firefox places.sqlite fallback parsers, modern macOS Safari RecentlyClosedTabs.plist support, Mozilla Account OAuth PKCE flow, zero-Node Go standalone helper binaries, and store screenshots/promo tile. | Superseded |
 | 0.2.0 | 2026-12-16 | Added Safari (LastSession.plist, CloudTabs.db) parsing, Chrome Tab Groups recovery, session diff & deduplication, optional Mozilla Cloud Sync, and dual Chrome/Firefox packaging. | Superseded |
 | 0.1.0 | 2026-12-14 | Initial release with Firefox mozLz4, Chrome SNSS, live sessions, and cross-platform local profile scanner. | Superseded |
 
 ## Review Notes
 
 ### Submission Steps
-1. Build packages with `npm run build` (outputs `dist/sessionsync-chrome-v0.3.0.zip` and `dist/sessionsync-firefox-v0.3.0.xpi`).
-2. Upload `dist/sessionsync-chrome-v0.3.0.zip` plus `store-assets/*.png` to the Chrome Web Store Developer Dashboard using the copy and justifications above.
-3. Upload `dist/sessionsync-firefox-v0.3.0.xpi` to Firefox AMO (`addons.mozilla.org`).
+1. Build packages with `npm run build` (outputs `dist/sessionsync-chrome-v0.3.1.zip` and `dist/sessionsync-firefox-v0.3.1.xpi`).
+2. Upload `dist/sessionsync-chrome-v0.3.1.zip` plus `store-assets/*.png` to the Chrome Web Store Developer Dashboard using the copy and justifications above.
+3. Upload `dist/sessionsync-firefox-v0.3.1.xpi` to Firefox AMO (`addons.mozilla.org`).
 4. After CWS publishes the extension, copy the permanent store-assigned extension ID into `DEFAULT_CHROME_ID` in `bin/sessionsync.js`, `cmd/sessionsync-host/main.go`, `native-host/install.sh`, and `native-host/install.ps1` so users do not need to pass `--chrome-id`.

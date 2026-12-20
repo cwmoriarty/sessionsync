@@ -18,22 +18,34 @@ import (
 )
 
 const (
-	hostName         = "com.sessionsync.host"
-	hostVersion      = "0.3.0"
-	defaultFirefoxID = "sessionsync@sessionsync.app"
-	maxFileBytes     = 64 * 1024 * 1024 // 64 MB
-	chunkCharLimit   = 650000           // Safely under 1 MB Native Messaging limit
+	hostName           = "com.sessionsync.host"
+	hostVersion        = "0.3.1"
+	defaultFirefoxID   = "sessionsync@sessionsync.app"
+	maxFileBytes       = 64 * 1024 * 1024 // 64 MB
+	chunkCharLimit     = 650000           // Safely under 1 MB Native Messaging limit
+	maxBackupScanFiles = 500
 )
 
 var (
 	chromiumFileRe = regexp.MustCompile(`^(Session|Tabs)_\d+$`)
 	firefoxFileRe  = regexp.MustCompile(`(?i)^(sessionstore|recovery|previous|upgrade).*\.jsonlz4$|^recovery\.baklz4$|^sessionstore\.js$|^places\.sqlite$`)
+	chromeIDRe     = regexp.MustCompile(`^[a-p]{32}$`)
 	safariFiles    = map[string]bool{
 		"LastSession.plist":        true,
 		"RecentlyClosedTabs.plist": true,
 		"CloudTabs.db":             true,
 	}
 )
+
+func isAllowedSessionFilename(name string) bool {
+	if name == "" {
+		return false
+	}
+	return chromiumFileRe.MatchString(name) ||
+		firefoxFileRe.MatchString(name) ||
+		safariFiles[name] ||
+		name == "History"
+}
 
 type BrowserRoot struct {
 	Browser string
@@ -316,16 +328,29 @@ func scanSafariRoot(root BrowserRoot) []DiscoveredFile {
 
 func scanBackupDirectory(rootDir string, maxDepth int) []DiscoveredFile {
 	var out []DiscoveredFile
+	visitedDirs := make(map[string]bool)
 	var walk func(dir string, depth int)
 	walk = func(dir string, depth int) {
-		if depth > maxDepth {
+		if depth > maxDepth || len(out) >= maxBackupScanFiles {
 			return
 		}
+		realDir, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return
+		}
+		if visitedDirs[realDir] {
+			return
+		}
+		visitedDirs[realDir] = true
+
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return
 		}
 		for _, e := range entries {
+			if len(out) >= maxBackupScanFiles {
+				return
+			}
 			full := filepath.Join(dir, e.Name())
 			if e.IsDir() {
 				if e.Name() == "node_modules" || e.Name() == ".git" || e.Name() == "Cache" {
@@ -334,7 +359,7 @@ func scanBackupDirectory(rootDir string, maxDepth int) []DiscoveredFile {
 				walk(full, depth+1)
 				continue
 			}
-			if chromiumFileRe.MatchString(e.Name()) || firefoxFileRe.MatchString(e.Name()) || safariFiles[e.Name()] || e.Name() == "History" {
+			if isAllowedSessionFilename(e.Name()) {
 				info, err := os.Stat(full)
 				if err != nil || info.Size() == 0 {
 					continue
@@ -430,16 +455,28 @@ func handleRequest(req NativeRequest, goos, homeDir string) []map[string]any {
 		if strings.TrimSpace(req.Path) == "" {
 			return []map[string]any{{"id": req.ID, "ok": false, "error": "Missing file path."}}
 		}
-		resolved, err := filepath.Abs(req.Path)
+		absReq, err := filepath.Abs(req.Path)
 		if err != nil {
 			return []map[string]any{{"id": req.ID, "ok": false, "error": err.Error()}}
+		}
+		resolved, err := filepath.EvalSymlinks(absReq)
+		if err != nil {
+			return []map[string]any{{"id": req.ID, "ok": false, "error": err.Error()}}
+		}
+		baseName := filepath.Base(resolved)
+		if !isAllowedSessionFilename(filepath.Base(absReq)) || !isAllowedSessionFilename(baseName) {
+			return []map[string]any{{
+				"id":    req.ID,
+				"ok":    false,
+				"error": fmt.Sprintf("Access denied: %q is not an allowed browser session or history file.", baseName),
+			}}
 		}
 		info, err := os.Stat(resolved)
 		if err != nil {
 			return []map[string]any{{"id": req.ID, "ok": false, "error": err.Error()}}
 		}
-		if info.IsDir() {
-			return []map[string]any{{"id": req.ID, "ok": false, "error": "Target path is a directory."}}
+		if !info.Mode().IsRegular() {
+			return []map[string]any{{"id": req.ID, "ok": false, "error": "Target path is not a regular file."}}
 		}
 		if info.Size() > maxFileBytes {
 			return []map[string]any{{"id": req.ID, "ok": false, "error": "File exceeds 64 MB safety limit."}}
@@ -450,7 +487,7 @@ func handleRequest(req NativeRequest, goos, homeDir string) []map[string]any {
 		}
 		sourceName := req.SourceName
 		if sourceName == "" {
-			sourceName = filepath.Base(resolved)
+			sourceName = baseName
 		}
 		encoded := base64.StdEncoding.EncodeToString(raw)
 		if len(encoded) <= chunkCharLimit {
@@ -529,6 +566,9 @@ func installNativeHost(chromeID, firefoxID string) error {
 	}
 	if chromeID == "" {
 		chromeID = os.Getenv("SESSIONSYNC_CHROME_ID")
+	}
+	if chromeID != "" && !chromeIDRe.MatchString(chromeID) {
+		return fmt.Errorf("invalid --chrome-id %q (expected 32 lowercase letters a-p from chrome://extensions)", chromeID)
 	}
 	if chromeID == "" {
 		chromeID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

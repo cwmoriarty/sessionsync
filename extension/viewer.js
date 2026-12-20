@@ -7,10 +7,45 @@ import {
   fetchMozillaSyncedTabs,
 } from './sync/mozilla-sync.js';
 
-const COPY_SVG = '<svg class="icon-copy" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
-const CHECK_SVG = '<svg class="icon-check" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
 const copyTimers = new WeakMap();
 let lastCopyMessage = '';
+let statusTimer = null;
+
+function createCopyButtonIcons(size = 13) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const makeSvg = (cls, strokeWidth) => {
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', cls);
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', String(strokeWidth));
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    return svg;
+  };
+
+  const copySvg = makeSvg('icon-copy', 2);
+  const rect = document.createElementNS(ns, 'rect');
+  rect.setAttribute('x', '9');
+  rect.setAttribute('y', '9');
+  rect.setAttribute('width', '13');
+  rect.setAttribute('height', '13');
+  rect.setAttribute('rx', '2');
+  const pathEl = document.createElementNS(ns, 'path');
+  pathEl.setAttribute('d', 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1');
+  copySvg.append(rect, pathEl);
+
+  const checkSvg = makeSvg('icon-check', 2.2);
+  const poly = document.createElementNS(ns, 'polyline');
+  poly.setAttribute('points', '20 6 9 17 4 12');
+  checkSvg.append(poly);
+
+  return [copySvg, checkSvg];
+}
 
 const state = {
   activeSourceId: null,
@@ -66,14 +101,13 @@ const els = {
 };
 
 function showStatus(text, isError = false) {
+  clearTimeout(statusTimer);
   els.statusBanner.textContent = text;
   els.statusBanner.classList.toggle('error', isError);
   els.statusBanner.hidden = false;
   if (!isError) {
-    setTimeout(() => {
-      if (els.statusBanner.textContent === text) {
-        els.statusBanner.hidden = true;
-      }
+    statusTimer = setTimeout(() => {
+      els.statusBanner.hidden = true;
     }, 4500);
   }
 }
@@ -294,18 +328,19 @@ function renderActiveSession() {
     const list = document.createElement('ul');
     list.className = 'tab-list';
 
-    for (const tab of filtered) {
+    for (const [tabIdx, tab] of filtered.entries()) {
       const li = document.createElement('li');
       li.className = 'tab-row';
+      const rowKey = `${group.id}:${tab.id || tabIdx}:${tab.url}`;
 
       const cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.className = 'tab-check';
-      cb.checked = state.selectedTabs.has(tab.url);
+      cb.checked = state.selectedTabs.has(rowKey);
       cb.setAttribute('aria-label', `Select ${tab.title || tab.url}`);
       cb.addEventListener('change', () => {
-        if (cb.checked) state.selectedTabs.set(tab.url, tab);
-        else state.selectedTabs.delete(tab.url);
+        if (cb.checked) state.selectedTabs.set(rowKey, tab);
+        else state.selectedTabs.delete(rowKey);
         updateSelectionButtons();
       });
 
@@ -493,15 +528,19 @@ async function scanLocalProfiles(customDir = '') {
   });
 
   if (!res?.ok) {
-    const extId = chrome.runtime.id;
     els.hostStatus.className = 'host-status';
     els.hostStatus.textContent = '';
 
-    const msg = document.createElement('div');
-    msg.textContent = 'Local helper not connected. Install with Homebrew (brew install cwmoriarty/tap/sessionsync) and run once:';
-    const pre = document.createElement('pre');
-    pre.textContent = `sessionsync install-host --chrome-id ${extId}`;
-    els.hostStatus.append(msg, pre);
+    if (res?.hostUnavailable) {
+      const extId = chrome.runtime.id;
+      const msg = document.createElement('div');
+      msg.textContent = 'Local helper not connected. Install with Homebrew (brew install cwmoriarty/tap/sessionsync) or download sessionsync-host and run once:';
+      const pre = document.createElement('pre');
+      pre.textContent = `sessionsync install-host --chrome-id ${extId}`;
+      els.hostStatus.append(msg, pre);
+    } else {
+      els.hostStatus.textContent = res?.error || 'Could not scan local browser profiles.';
+    }
     els.localList.textContent = '';
     return;
   }
@@ -560,6 +599,7 @@ async function loadLiveSessions() {
 
   state.liveData = res.data;
   const recent = res.data.recentlyClosed;
+  state.loadedSessions.set('live:recently-closed', { label: 'Recently Closed', session: recent });
   const recentCount =
     (recent.closedTabs?.length || 0) +
     (recent.closedWindows || []).reduce((sum, w) => sum + w.tabs.length, 0);
@@ -577,6 +617,7 @@ async function loadLiveSessions() {
   for (const [idx, dev] of (res.data.syncedDevices || []).entries()) {
     const count = (dev.session.windows || []).reduce((sum, w) => sum + w.tabs.length, 0);
     const id = `live:device:${idx}`;
+    state.loadedSessions.set(id, { label: `${dev.deviceName} (Synced)`, session: dev.session });
     els.liveList.append(
       createSourceButton({
         id,
@@ -589,6 +630,7 @@ async function loadLiveSessions() {
   }
 
   if (state.mozillaSession) {
+    state.loadedSessions.set('live:mozilla-sync', { label: 'Mozilla Cloud Sync', session: state.mozillaSession });
     els.liveList.append(
       createSourceButton({
         id: 'live:mozilla-sync',
@@ -599,6 +641,7 @@ async function loadLiveSessions() {
       })
     );
   }
+  refreshDiffSelectOptions();
 }
 
 function downloadTextFile(filename, content, mimeType) {
@@ -689,8 +732,10 @@ els.selectAllBtn.addEventListener('click', () => {
   const session = getDisplaySession();
   if (!session) return;
   for (const group of getAllGroups(session)) {
-    for (const tab of filterTabs(group.tabs)) {
-      state.selectedTabs.set(tab.url, tab);
+    const filtered = filterTabs(group.tabs);
+    for (const [tabIdx, tab] of filtered.entries()) {
+      const rowKey = `${group.id}:${tab.id || tabIdx}:${tab.url}`;
+      state.selectedTabs.set(rowKey, tab);
     }
   }
   renderActiveSession();
@@ -940,7 +985,7 @@ function renderStartPaths(osKey) {
     copyBtn.setAttribute('command', '--copy');
     copyBtn.setAttribute('commandfor', code.id);
     copyBtn.setAttribute('aria-label', `Copy ${item.browser} (${item.note}) path`);
-    copyBtn.innerHTML = COPY_SVG + CHECK_SVG;
+    copyBtn.append(...createCopyButtonIcons(13));
 
     const tip = document.createElement('span');
     tip.className = 'copy-tip';

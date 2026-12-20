@@ -1,6 +1,6 @@
 {
   "name": "sessionsync",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Local-first browser extension and cross-platform helper to inspect and recover tabs, windows, tab groups, and sessions from browser profiles, backups, and cloud sync.",
   "type": "module",
   "bin": {

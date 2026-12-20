@@ -66,21 +66,32 @@ export function parseBinaryPlist(bytes) {
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const visited = new Set();
+  let totalObjectVisits = 0;
+  const MAX_OBJECT_VISITS = 250000;
 
   function readLengthAndStart(pos, lowNibble) {
     if (lowNibble !== 0x0f) {
       return { length: lowNibble, dataStart: pos + 1 };
+    }
+    if (pos + 2 > offsetTableOffset) {
+      throw new Error('Truncated bplist00 extended length.');
     }
     const intMarker = bytes[pos + 1];
     if ((intMarker & 0xf0) !== 0x10) {
       throw new Error('Invalid bplist00 extended length marker.');
     }
     const byteCount = 1 << (intMarker & 0x0f);
+    if (pos + 2 + byteCount > offsetTableOffset) {
+      throw new Error('Truncated bplist00 extended length integer.');
+    }
     const length = Number(readBigIntBE(bytes, pos + 2, byteCount));
     return { length, dataStart: pos + 2 + byteCount };
   }
 
   function parseObject(objIndex) {
+    if (++totalObjectVisits > MAX_OBJECT_VISITS) {
+      throw new Error('bplist00 exceeded maximum object traversal limit.');
+    }
     if (objIndex < 0 || objIndex >= numObjects) {
       throw new Error(`bplist00 object index out of range: ${objIndex}`);
     }
@@ -89,6 +100,9 @@ export function parseBinaryPlist(bytes) {
 
     try {
       const pos = offsets[objIndex];
+      if (pos < 8 || pos >= offsetTableOffset) {
+        throw new Error(`bplist00 object offset out of bounds: ${pos}`);
+      }
       const marker = bytes[pos];
       const type = marker & 0xf0;
       const info = marker & 0x0f;
@@ -101,6 +115,7 @@ export function parseBinaryPlist(bytes) {
 
       if (type === 0x10) {
         const byteCount = 1 << info;
+        if (pos + 1 + byteCount > offsetTableOffset) throw new Error('Truncated bplist00 integer.');
         // Apple bplist: 8-byte integers are signed, smaller are unsigned
         const big = readBigIntBE(bytes, pos + 1, byteCount, byteCount === 8);
         return Number(big);
@@ -108,23 +123,27 @@ export function parseBinaryPlist(bytes) {
 
       if (type === 0x20) {
         const byteCount = 1 << info;
+        if (pos + 1 + byteCount > offsetTableOffset) throw new Error('Truncated bplist00 float.');
         if (byteCount === 4) return view.getFloat32(pos + 1, false);
         if (byteCount === 8) return view.getFloat64(pos + 1, false);
         return 0;
       }
 
       if (type === 0x30) {
+        if (pos + 9 > offsetTableOffset) throw new Error('Truncated bplist00 date.');
         const secs = view.getFloat64(pos + 1, false);
         return new Date(APPLE_EPOCH_OFFSET_MS + secs * 1000);
       }
 
       if (type === 0x40) {
         const { length, dataStart } = readLengthAndStart(pos, info);
+        if (dataStart + length > offsetTableOffset) throw new Error('Truncated bplist00 data.');
         return bytes.subarray(dataStart, dataStart + length);
       }
 
       if (type === 0x50) {
         const { length, dataStart } = readLengthAndStart(pos, info);
+        if (dataStart + length > offsetTableOffset) throw new Error('Truncated bplist00 ASCII string.');
         return new TextDecoder('ascii', { fatal: false }).decode(
           bytes.subarray(dataStart, dataStart + length)
         );
@@ -132,17 +151,28 @@ export function parseBinaryPlist(bytes) {
 
       if (type === 0x60) {
         const { length, dataStart } = readLengthAndStart(pos, info);
+        if (dataStart + length * 2 > offsetTableOffset) throw new Error('Truncated bplist00 UTF-16 string.');
         return new TextDecoder('utf-16be', { fatal: false }).decode(
           bytes.subarray(dataStart, dataStart + length * 2)
         );
       }
 
+      if (type === 0x70) {
+        const { length, dataStart } = readLengthAndStart(pos, info);
+        if (dataStart + length > offsetTableOffset) throw new Error('Truncated bplist00 UTF-8 string.');
+        return new TextDecoder('utf-8', { fatal: false }).decode(
+          bytes.subarray(dataStart, dataStart + length)
+        );
+      }
+
       if (type === 0x80) {
+        if (pos + 1 + info + 1 > offsetTableOffset) throw new Error('Truncated bplist00 UID.');
         return readUIntBE(bytes, pos + 1, info + 1);
       }
 
       if (type === 0xa0 || type === 0xc0) {
         const { length, dataStart } = readLengthAndStart(pos, info);
+        if (dataStart + length * objectRefSize > offsetTableOffset) throw new Error('Truncated bplist00 array.');
         const arr = [];
         for (let i = 0; i < length; i++) {
           const ref = readUIntBE(bytes, dataStart + i * objectRefSize, objectRefSize);
@@ -153,6 +183,7 @@ export function parseBinaryPlist(bytes) {
 
       if (type === 0xd0) {
         const { length, dataStart } = readLengthAndStart(pos, info);
+        if (dataStart + length * 2 * objectRefSize > offsetTableOffset) throw new Error('Truncated bplist00 dict.');
         const obj = {};
         const valStart = dataStart + length * objectRefSize;
         for (let i = 0; i < length; i++) {
@@ -188,7 +219,7 @@ function decodeXmlEntities(str) {
 }
 
 export function parseXmlPlist(bytes) {
-  const xml = new TextDecoder('utf-8').decode(bytes);
+  const xml = new TextDecoder('utf-8').decode(bytes).replace(/<!--[\s\S]*?-->/g, '');
   const plistStart = xml.indexOf('<plist');
   if (plistStart === -1) throw new Error('Not a valid XML plist.');
   const rootStart = xml.indexOf('>', plistStart) + 1;

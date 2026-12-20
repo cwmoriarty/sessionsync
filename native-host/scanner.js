@@ -11,6 +11,21 @@ const CHROMIUM_FILE_RE = /^(Session|Tabs)_\d+$/;
 const FIREFOX_FILE_RE = /^(sessionstore|recovery|previous|upgrade).*\.jsonlz4$|^recovery\.baklz4$|^sessionstore\.js$|^places\.sqlite$/i;
 const SAFARI_FILES = new Set(['LastSession.plist', 'RecentlyClosedTabs.plist', 'CloudTabs.db']);
 const CHROMIUM_FALLBACK_FILES = new Set(['History']);
+const MAX_BACKUP_SCAN_FILES = 500;
+
+/**
+ * Strict filename allowlist used by both the scanner and Native Messaging read_file
+ * so the native host can never be coerced into reading arbitrary system or credential files.
+ */
+export function isAllowedSessionFilename(filename) {
+  if (typeof filename !== 'string' || filename.length === 0) return false;
+  return (
+    CHROMIUM_FILE_RE.test(filename) ||
+    FIREFOX_FILE_RE.test(filename) ||
+    SAFARI_FILES.has(filename) ||
+    CHROMIUM_FALLBACK_FILES.has(filename)
+  );
+}
 
 export function getBrowserRoots({
   platform = process.platform,
@@ -229,22 +244,28 @@ async function scanSafariRoot(root) {
  */
 export async function scanBackupDirectory(rootDir, maxDepth = 5) {
   const results = [];
+  const visitedDirs = new Set();
 
   async function walk(dir, depth) {
-    if (depth > maxDepth) return;
+    if (depth > maxDepth || results.length >= MAX_BACKUP_SCAN_FILES) return;
+    let realDir;
+    try {
+      realDir = await fs.realpath(dir);
+    } catch {
+      return;
+    }
+    if (visitedDirs.has(realDir)) return;
+    visitedDirs.add(realDir);
+
     const entries = await safeReaddir(dir);
     for (const entry of entries) {
+      if (results.length >= MAX_BACKUP_SCAN_FILES) return;
       const fullPath = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'Cache') continue;
         await walk(fullPath, depth + 1);
       } else if (entry.isFile()) {
-        if (
-          CHROMIUM_FILE_RE.test(entry.name) ||
-          FIREFOX_FILE_RE.test(entry.name) ||
-          SAFARI_FILES.has(entry.name) ||
-          CHROMIUM_FALLBACK_FILES.has(entry.name)
-        ) {
+        if (isAllowedSessionFilename(entry.name)) {
           const stat = await safeStat(fullPath);
           if (!stat || stat.size === 0) continue;
           const rel = path.relative(rootDir, fullPath);

@@ -154,7 +154,7 @@ async function main() {
   firefoxManifest.browser_specific_settings = {
     gecko: {
       id: 'sessionsync@sessionsync.app',
-      strict_min_version: '121.0',
+      strict_min_version: '139.0',
       data_collection_permissions: {
         required: ['none'],
       },

@@ -99,6 +99,13 @@ code {
   .app-shell {
     grid-template-columns: 1fr;
   }
+
+  .sidebar {
+    position: static;
+    max-height: none;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
 }
 
 .sidebar {

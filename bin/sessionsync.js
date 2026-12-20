@@ -197,6 +197,11 @@ async function cmdInstallHost(args) {
   }
 
   const chromeId = getFlagValue(args, '--chrome-id') || DEFAULT_CHROME_ID;
+  if (chromeId && !/^[a-p]{32}$/.test(chromeId)) {
+    console.error(`Invalid --chrome-id "${chromeId}" (expected 32 lowercase letters a-p from chrome://extensions).`);
+    process.exitCode = 1;
+    return;
+  }
   const firefoxId = getFlagValue(args, '--firefox-id') || DEFAULT_FIREFOX_ID;
   const hostJs = path.join(ROOT_DIR, 'native-host', 'host.js');
 

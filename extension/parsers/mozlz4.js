@@ -192,7 +192,19 @@ export function compressMozLz4(input) {
   return result;
 }
 
-function normalizeFirefoxTab(rawTab, fallbackIndex) {
+const VALID_FIREFOX_GROUP_COLORS = new Set([
+  'blue',
+  'purple',
+  'cyan',
+  'orange',
+  'yellow',
+  'pink',
+  'green',
+  'grey',
+  'red',
+]);
+
+function normalizeFirefoxTab(rawTab, fallbackIndex, groupsById = null) {
   const entries = Array.isArray(rawTab?.entries) ? rawTab.entries : [];
   if (entries.length === 0) return null;
 
@@ -202,6 +214,8 @@ function normalizeFirefoxTab(rawTab, fallbackIndex) {
   const url = activeEntry?.url || '';
   if (!url) return null;
 
+  const group = rawTab.groupId && groupsById?.has(rawTab.groupId) ? groupsById.get(rawTab.groupId) : null;
+
   return {
     id: `ff-tab-${fallbackIndex}`,
     title: activeEntry?.title || url,
@@ -210,7 +224,25 @@ function normalizeFirefoxTab(rawTab, fallbackIndex) {
     hidden: Boolean(rawTab.hidden),
     lastAccessed: typeof rawTab.lastAccessed === 'number' ? rawTab.lastAccessed : null,
     historyCount: entries.length,
+    group,
   };
+}
+
+function buildFirefoxGroupsMap(rawGroups) {
+  const map = new Map();
+  if (!Array.isArray(rawGroups)) return map;
+  for (const g of rawGroups) {
+    if (!g || !g.id) continue;
+    const rawColor = String(g.color || 'grey').toLowerCase();
+    const color = rawColor === 'gray' ? 'grey' : VALID_FIREFOX_GROUP_COLORS.has(rawColor) ? rawColor : 'grey';
+    map.set(g.id, {
+      id: String(g.id),
+      title: typeof g.name === 'string' && g.name.trim() ? g.name.trim() : 'Tab Group',
+      color,
+      collapsed: Boolean(g.collapsed),
+    });
+  }
+  return map;
 }
 
 /**
@@ -225,10 +257,11 @@ export function normalizeFirefoxSession(data, sourceName = 'Firefox Session') {
 
   const rawWindows = Array.isArray(data?.windows) ? data.windows : [];
   rawWindows.forEach((win, winIdx) => {
+    const groupsById = buildFirefoxGroupsMap(win?.groups);
     const tabs = [];
     const rawTabs = Array.isArray(win?.tabs) ? win.tabs : [];
     rawTabs.forEach((t, tabIdx) => {
-      const normalized = normalizeFirefoxTab(t, `${winIdx}-${tabIdx}`);
+      const normalized = normalizeFirefoxTab(t, `${winIdx}-${tabIdx}`, groupsById);
       if (normalized) tabs.push(normalized);
     });
 

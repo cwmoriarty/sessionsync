@@ -59,27 +59,42 @@ function normalizeGenericJson(data, sourceName) {
       return normalized;
     }
 
+    const sanitizeTabs = (list, prefix) =>
+      (Array.isArray(list) ? list : [])
+        .filter((t) => t && typeof t.url === 'string' && t.url.length > 0)
+        .map((t, tIdx) => ({
+          id: t.id || `${prefix}-${tIdx}`,
+          title: t.title || t.url,
+          url: t.url,
+          pinned: Boolean(t.pinned),
+          hidden: Boolean(t.hidden),
+          lastAccessed: t.lastAccessed || null,
+          group: t.group && typeof t.group === 'object' ? t.group : null,
+        }));
+
     return {
       format: 'json',
       browserHint: data.browserHint || 'Exported Session',
       sourceName: data.sourceName || sourceName,
       timestamp: data.timestamp || null,
-      windows: data.windows.map((w, idx) => ({
-        id: w.id || `json-win-${idx + 1}`,
-        title: w.title || `Window ${idx + 1}`,
-        tabs: (w.tabs || [])
-          .filter((t) => t && typeof t.url === 'string' && t.url.length > 0)
-          .map((t, tIdx) => ({
-            id: t.id || `json-tab-${idx}-${tIdx}`,
-            title: t.title || t.url,
-            url: t.url,
-            pinned: Boolean(t.pinned),
-            hidden: Boolean(t.hidden),
-            lastAccessed: t.lastAccessed || null,
-          })),
-      })),
-      closedWindows: Array.isArray(data.closedWindows) ? data.closedWindows : [],
-      closedTabs: Array.isArray(data.closedTabs) ? data.closedTabs : [],
+      windows: data.windows
+        .filter((w) => w && Array.isArray(w.tabs))
+        .map((w, idx) => ({
+          id: w.id || `json-win-${idx + 1}`,
+          title: w.title || `Window ${idx + 1}`,
+          tabs: sanitizeTabs(w.tabs, `json-tab-${idx}`),
+        }))
+        .filter((w) => w.tabs.length > 0),
+      closedWindows: (Array.isArray(data.closedWindows) ? data.closedWindows : [])
+        .filter((w) => w && Array.isArray(w.tabs))
+        .map((w, idx) => ({
+          id: w.id || `json-cwin-${idx + 1}`,
+          title: w.title || `Closed Window ${idx + 1}`,
+          closedAt: w.closedAt || null,
+          tabs: sanitizeTabs(w.tabs, `json-ctab-${idx}`),
+        }))
+        .filter((w) => w.tabs.length > 0),
+      closedTabs: sanitizeTabs(data.closedTabs, 'json-closed'),
       warnings: [],
     };
   }
@@ -163,6 +178,13 @@ export function parseSessionBuffer(input, options = {}) {
   };
 }
 
+function escapeMdTitle(str) {
+  return String(str || '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/\[/g, '\\[')
+    .replace(/\]/g, '\\]');
+}
+
 /**
  * Format a normalized session as Markdown for easy sharing/archiving.
  */
@@ -178,8 +200,7 @@ export function sessionToMarkdown(session) {
     for (const tab of win.tabs) {
       const pin = tab.pinned ? ' [pinned]' : '';
       const groupTag = tab.group?.title ? ` [group: ${tab.group.title}]` : '';
-      const safeTitle = (tab.title || tab.url).replace(/[\r\n]+/g, ' ').replace(/\[/g, '\\[').replace(/\]/g, '\\]');
-      lines.push(`- [${safeTitle}](${tab.url})${pin}${groupTag}`);
+      lines.push(`- [${escapeMdTitle(tab.title || tab.url)}](${tab.url})${pin}${groupTag}`);
     }
     lines.push('');
   }
@@ -189,8 +210,7 @@ export function sessionToMarkdown(session) {
     for (const win of session.closedWindows) {
       lines.push(`### ${win.title} (${win.tabs.length} tabs)`);
       for (const tab of win.tabs) {
-        const safeTitle = (tab.title || tab.url).replace(/[\r\n]+/g, ' ');
-        lines.push(`- [${safeTitle}](${tab.url})`);
+        lines.push(`- [${escapeMdTitle(tab.title || tab.url)}](${tab.url})`);
       }
       lines.push('');
     }
@@ -199,8 +219,7 @@ export function sessionToMarkdown(session) {
   if ((session.closedTabs || []).length > 0) {
     lines.push(`## Recently Closed Tabs (${session.closedTabs.length})`);
     for (const tab of session.closedTabs) {
-      const safeTitle = (tab.title || tab.url).replace(/[\r\n]+/g, ' ');
-      lines.push(`- [${safeTitle}](${tab.url})`);
+      lines.push(`- [${escapeMdTitle(tab.title || tab.url)}](${tab.url})`);
     }
     lines.push('');
   }

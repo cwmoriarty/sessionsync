@@ -165,3 +165,32 @@ test('Safari CloudTabs.db SQLite reader parses synced Apple devices and tabs', a
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('XML plist parser ignores XML comments and malformed bplist00 throws cleanly', () => {
+  const xmlWithComments = `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<!-- leading comment -->
+<dict>
+  <key>SessionWindows</key>
+  <array>
+    <dict>
+      <!-- inner comment -->
+      <key>TabStates</key>
+      <array>
+        <dict>
+          <key>TabURL</key><string>https://sessionsync.app/</string>
+          <key>TabTitle</key><string>Comment Safe</string>
+        </dict>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>`;
+  const parsed = parseSessionBuffer(new TextEncoder().encode(xmlWithComments), { sourceName: 'LastSession.plist' });
+  assert.equal(parsed.windows[0].tabs[0].title, 'Comment Safe');
+
+  // Corrupt bplist00 with invalid trailer offsets
+  const corrupt = new Uint8Array(64);
+  corrupt.set([0x62, 0x70, 0x6c, 0x69, 0x73, 0x74, 0x30, 0x30], 0);
+  assert.throws(() => parseSessionBuffer(corrupt, { sourceName: 'bad.plist' }), /Corrupt bplist00 trailer/);
+});

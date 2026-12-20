@@ -106,7 +106,7 @@ function callNativeHost(payload) {
 
 function isRestorableUrl(url) {
   if (typeof url !== 'string' || url.length === 0) return false;
-  return /^(https?|ftp|file):/i.test(url);
+  return /^https?:/i.test(url);
 }
 
 async function getOpenSession() {

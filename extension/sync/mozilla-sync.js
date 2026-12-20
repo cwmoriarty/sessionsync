@@ -216,6 +216,12 @@ export async function encryptSyncPayload(obj, keys, ivBytes = crypto.getRandomVa
   return JSON.stringify({ ciphertext, IV, hmac: bytesToHex(mac) });
 }
 
+function timeoutSignal(ms = 20000) {
+  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(ms)
+    : undefined;
+}
+
 /**
  * Exchange an FxA OAuth access token + X-KeyID at Mozilla's Token Server for a Sync 1.5 Hawk credential.
  */
@@ -231,6 +237,7 @@ export async function fetchSyncToken({
       Authorization: `Bearer ${accessToken}`,
       'X-KeyID': keyId,
     },
+    signal: timeoutSignal(),
   });
   if (!res.ok) {
     throw new Error(`Mozilla Token Server returned HTTP ${res.status}.`);
@@ -243,6 +250,7 @@ async function hawkGetJson({ url, id, key, fetchImpl = globalThis.fetch }) {
   const res = await fetchImpl(url, {
     method: 'GET',
     headers: { Authorization: auth, Accept: 'application/json' },
+    signal: timeoutSignal(),
   });
   if (!res.ok) {
     throw new Error(`Mozilla Sync Storage returned HTTP ${res.status} for ${new URL(url).pathname}.`);
@@ -579,11 +587,20 @@ export async function fetchMozillaSyncedTabs(config) {
   });
 
   const clients = [];
+  const decryptWarnings = [];
   for (const bso of Array.isArray(tabBsos) ? tabBsos : []) {
     if (!bso?.payload) continue;
-    const decrypted = await decryptSyncPayload(bso.payload, tabKeys);
-    clients.push(decrypted);
+    try {
+      const decrypted = await decryptSyncPayload(bso.payload, tabKeys);
+      clients.push(decrypted);
+    } catch (err) {
+      decryptWarnings.push(`Skipped unreadable device record (${bso.id || 'unknown'}): ${err.message}`);
+    }
   }
 
-  return normalizeMozillaSyncedTabs(clients);
+  const normalized = normalizeMozillaSyncedTabs(clients);
+  if (decryptWarnings.length > 0) {
+    normalized.warnings.push(...decryptWarnings);
+  }
+  return normalized;
 }

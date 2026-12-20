@@ -91,3 +91,29 @@ test('mozLz4 decompresses RLE overlapping match (offset < matchLength)', () => {
   const out = new TextDecoder().decode(decompressMozLz4(full));
   assert.equal(out, expected);
 });
+
+test('Firefox session parser decodes native Firefox 137+ tab groups (win.groups + tab.groupId)', () => {
+  const payload = compressMozLz4(
+    JSON.stringify({
+      windows: [
+        {
+          groups: [
+            { id: 'grp-1', name: 'Docs', color: 'blue', collapsed: false },
+          ],
+          tabs: [
+            {
+              index: 1,
+              groupId: 'grp-1',
+              entries: [{ url: 'https://developer.mozilla.org/', title: 'MDN' }],
+            },
+          ],
+        },
+      ],
+    })
+  );
+  const session = parseSessionBuffer(payload, { sourceName: 'recovery.jsonlz4' });
+  const tab = session.windows[0].tabs[0];
+  assert.ok(tab.group);
+  assert.equal(tab.group.title, 'Docs');
+  assert.equal(tab.group.color, 'blue');
+});

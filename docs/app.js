@@ -23,8 +23,41 @@ const startPathsHint = document.getElementById('start-paths-hint');
 const startPathsList = document.getElementById('start-paths-list');
 const osButtons = document.querySelectorAll('.os-btn');
 
-const COPY_SVG = '<svg class="icon-copy" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
-const CHECK_SVG = '<svg class="icon-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+function createCopyButtonIcons(size = 15) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const makeSvg = (cls, strokeWidth) => {
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', cls);
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', String(strokeWidth));
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    return svg;
+  };
+
+  const copySvg = makeSvg('icon-copy', 2);
+  const rect = document.createElementNS(ns, 'rect');
+  rect.setAttribute('x', '9');
+  rect.setAttribute('y', '9');
+  rect.setAttribute('width', '13');
+  rect.setAttribute('height', '13');
+  rect.setAttribute('rx', '2');
+  const pathEl = document.createElementNS(ns, 'path');
+  pathEl.setAttribute('d', 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1');
+  copySvg.append(rect, pathEl);
+
+  const checkSvg = makeSvg('icon-check', 2.2);
+  const poly = document.createElementNS(ns, 'polyline');
+  poly.setAttribute('points', '20 6 9 17 4 12');
+  checkSvg.append(poly);
+
+  return [copySvg, checkSvg];
+}
 
 function reportCopy(button, ok) {
   const tip = button.nextElementSibling;
@@ -144,7 +177,7 @@ function renderStartPaths(osKey) {
     copyBtn.setAttribute('command', '--copy');
     copyBtn.setAttribute('commandfor', code.id);
     copyBtn.setAttribute('aria-label', `Copy ${item.browser} (${item.note}) path`);
-    copyBtn.innerHTML = COPY_SVG + CHECK_SVG;
+    copyBtn.append(...createCopyButtonIcons(15));
 
     const tip = document.createElement('span');
     tip.className = 'copy-tip';

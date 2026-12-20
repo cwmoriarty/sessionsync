@@ -55,7 +55,7 @@ func TestScanAndReadFile(t *testing.T) {
 
 func TestReadFileChunking(t *testing.T) {
 	tmpDir := t.TempDir()
-	bigPath := filepath.Join(tmpDir, "big.bin")
+	bigPath := filepath.Join(tmpDir, "Session_99999")
 	// 600 KB raw -> ~800 KB base64 (> 650 KB chunkCharLimit -> 2 chunks)
 	raw := bytes.Repeat([]byte("A"), 600*1024)
 	if err := os.WriteFile(bigPath, raw, 0o644); err != nil {
@@ -76,5 +76,27 @@ func TestReadFileChunking(t *testing.T) {
 	decoded, err := base64.StdEncoding.DecodeString(joined)
 	if err != nil || !bytes.Equal(decoded, raw) {
 		t.Fatalf("reassembled chunked payload mismatch: err=%v, len=%d", err, len(decoded))
+	}
+}
+
+func TestReadFileRejectsNonSessionAndSymlinks(t *testing.T) {
+	tmpDir := t.TempDir()
+	secretPath := filepath.Join(tmpDir, "id_rsa")
+	if err := os.WriteFile(secretPath, []byte("PRIVATE KEY"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res := handleRequest(NativeRequest{ID: "s1", Type: "read_file", Path: secretPath}, "linux", tmpDir)
+	if res[0]["ok"] != false {
+		t.Fatalf("expected non-session file to be rejected, got %+v", res[0])
+	}
+
+	symlinkPath := filepath.Join(tmpDir, "Session_1234")
+	if err := os.Symlink(secretPath, symlinkPath); err != nil {
+		t.Fatal(err)
+	}
+	resSym := handleRequest(NativeRequest{ID: "s2", Type: "read_file", Path: symlinkPath}, "linux", tmpDir)
+	if resSym[0]["ok"] != false {
+		t.Fatalf("expected symlink to non-session file to be rejected, got %+v", resSym[0])
 	}
 }

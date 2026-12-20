@@ -34,6 +34,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ -n "$CHROME_ID" && ! "$CHROME_ID" =~ ^[a-p]{32}$ ]]; then
+  echo "Error: Invalid --chrome-id '$CHROME_ID' (expected 32 lowercase letters a-p from chrome://extensions)." >&2
+  exit 1
+fi
+
 NODE_BIN="$(command -v node || true)"
 if [[ -z "$NODE_BIN" ]]; then
   echo "Error: Node.js (>= 18) is required. Install Node.js and re-run this script." >&2
