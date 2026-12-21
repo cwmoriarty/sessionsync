@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -19,7 +20,7 @@ import (
 
 const (
 	hostName           = "com.sessionsync.host"
-	hostVersion        = "0.3.1"
+	hostVersion        = "0.3.2"
 	defaultFirefoxID   = "sessionsync@sessionsync.app"
 	maxFileBytes       = 64 * 1024 * 1024 // 64 MB
 	chunkCharLimit     = 650000           // Safely under 1 MB Native Messaging limit
@@ -45,6 +46,31 @@ func isAllowedSessionFilename(name string) bool {
 		firefoxFileRe.MatchString(name) ||
 		safariFiles[name] ||
 		name == "History"
+}
+
+// hasValidSessionMagic verifies that raw bytes match an expected browser session or SQLite header
+// so a non-browser plaintext file sharing an allowed basename (such as "History") is never returned.
+func hasValidSessionMagic(baseName string, raw []byte) bool {
+	if bytes.HasPrefix(raw, []byte("mozLz40\x00")) ||
+		bytes.HasPrefix(raw, []byte("SNSS")) ||
+		bytes.HasPrefix(raw, []byte("SQLite format 3\x00")) ||
+		bytes.HasPrefix(raw, []byte("bplist00")) {
+		return true
+	}
+	headLen := len(raw)
+	if headLen > 512 {
+		headLen = 512
+	}
+	trimmed := bytes.TrimSpace(raw[:headLen])
+	if bytes.HasPrefix(trimmed, []byte("<plist")) ||
+		(bytes.HasPrefix(trimmed, []byte("<?xml")) && bytes.Contains(trimmed, []byte("<plist"))) {
+		return true
+	}
+	if strings.EqualFold(baseName, "sessionstore.js") &&
+		(bytes.HasPrefix(trimmed, []byte("{")) || bytes.HasPrefix(trimmed, []byte("["))) {
+		return true
+	}
+	return false
 }
 
 type BrowserRoot struct {
@@ -80,7 +106,10 @@ func nodePlatformName(goos string) string {
 	return goos
 }
 
-func getBrowserRoots(goos, homeDir string) []BrowserRoot {
+func getBrowserRoots(goos, homeDir string, getenv func(string) string) []BrowserRoot {
+	if getenv == nil {
+		getenv = func(string) string { return "" }
+	}
 	var roots []BrowserRoot
 	switch goos {
 	case "darwin":
@@ -100,7 +129,7 @@ func getBrowserRoots(goos, homeDir string) []BrowserRoot {
 			BrowserRoot{"LibreWolf", "firefox", filepath.Join(appSupport, "librewolf", "Profiles")},
 		)
 	case "linux":
-		configDir := os.Getenv("XDG_CONFIG_HOME")
+		configDir := getenv("XDG_CONFIG_HOME")
 		if configDir == "" {
 			configDir = filepath.Join(homeDir, ".config")
 		}
@@ -117,11 +146,11 @@ func getBrowserRoots(goos, homeDir string) []BrowserRoot {
 			BrowserRoot{"LibreWolf", "firefox", filepath.Join(homeDir, ".librewolf")},
 		)
 	case "windows":
-		localAppData := os.Getenv("LOCALAPPDATA")
+		localAppData := getenv("LOCALAPPDATA")
 		if localAppData == "" {
 			localAppData = filepath.Join(homeDir, "AppData", "Local")
 		}
-		appData := os.Getenv("APPDATA")
+		appData := getenv("APPDATA")
 		if appData == "" {
 			appData = filepath.Join(homeDir, "AppData", "Roaming")
 		}
@@ -394,9 +423,9 @@ func scanBackupDirectory(rootDir string, maxDepth int) []DiscoveredFile {
 	return out
 }
 
-func scanProfiles(goos, homeDir, customDir string) []DiscoveredFile {
+func scanProfiles(goos, homeDir, customDir string, getenv func(string) string) []DiscoveredFile {
 	var found []DiscoveredFile
-	for _, root := range getBrowserRoots(goos, homeDir) {
+	for _, root := range getBrowserRoots(goos, homeDir, getenv) {
 		switch root.Engine {
 		case "chromium":
 			found = append(found, scanChromiumRoot(root)...)
@@ -432,7 +461,7 @@ func scanProfiles(goos, homeDir, customDir string) []DiscoveredFile {
 	return deduped
 }
 
-func handleRequest(req NativeRequest, goos, homeDir string) []map[string]any {
+func handleRequest(req NativeRequest, goos, homeDir string, getenv func(string) string) []map[string]any {
 	switch req.Type {
 	case "ping":
 		return []map[string]any{{
@@ -444,7 +473,7 @@ func handleRequest(req NativeRequest, goos, homeDir string) []map[string]any {
 			"runtime":  "go",
 		}}
 	case "scan":
-		files := scanProfiles(goos, homeDir, req.CustomDir)
+		files := scanProfiles(goos, homeDir, req.CustomDir, getenv)
 		return []map[string]any{{
 			"id":       req.ID,
 			"ok":       true,
@@ -484,6 +513,13 @@ func handleRequest(req NativeRequest, goos, homeDir string) []map[string]any {
 		raw, err := os.ReadFile(resolved)
 		if err != nil {
 			return []map[string]any{{"id": req.ID, "ok": false, "error": err.Error()}}
+		}
+		if !hasValidSessionMagic(baseName, raw) {
+			return []map[string]any{{
+				"id":    req.ID,
+				"ok":    false,
+				"error": fmt.Sprintf("Access denied: %q header does not match a recognized browser session or SQLite format.", baseName),
+			}}
 		}
 		sourceName := req.SourceName
 		if sourceName == "" {
@@ -760,6 +796,23 @@ func flagValue(args []string, name string) string {
 	return ""
 }
 
+func printUsage() {
+	fmt.Println("SessionSync standalone Native Messaging helper (zero-Node)")
+	fmt.Println("Usage:")
+	fmt.Println("  sessionsync-host --install [--chrome-id <id>] [--firefox-id <id>]")
+	fmt.Println("  sessionsync-host --uninstall")
+	fmt.Println("  sessionsync-host --scan [--dir <backup-folder>]")
+	fmt.Println("  sessionsync-host --version")
+}
+
+func isInteractiveTTY(f *os.File) bool {
+	info, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return (info.Mode() & os.ModeCharDevice) != 0
+}
+
 func main() {
 	args := os.Args[1:]
 	if len(args) > 0 {
@@ -768,12 +821,7 @@ func main() {
 			fmt.Println(hostVersion)
 			return
 		case "--help", "-h":
-			fmt.Println("SessionSync standalone Native Messaging helper (zero-Node)")
-			fmt.Println("Usage:")
-			fmt.Println("  sessionsync-host --install [--chrome-id <id>] [--firefox-id <id>]")
-			fmt.Println("  sessionsync-host --uninstall")
-			fmt.Println("  sessionsync-host --scan [--dir <backup-folder>]")
-			fmt.Println("  sessionsync-host --version")
+			printUsage()
 			return
 		case "--install":
 			if err := installNativeHost(flagValue(args, "--chrome-id"), flagValue(args, "--firefox-id")); err != nil {
@@ -789,12 +837,23 @@ func main() {
 			return
 		case "--scan":
 			homeDir, _ := os.UserHomeDir()
-			files := scanProfiles(runtime.GOOS, homeDir, flagValue(args, "--dir"))
+			files := scanProfiles(runtime.GOOS, homeDir, flagValue(args, "--dir"), os.Getenv)
 			enc := json.NewEncoder(os.Stdout)
 			enc.SetIndent("", "  ")
 			_ = enc.Encode(files)
 			return
+		default:
+			if strings.HasPrefix(args[0], "-") && !strings.HasPrefix(args[0], "--parent-window") {
+				fmt.Fprintf(os.Stderr, "Unknown flag: %s\n\n", args[0])
+				printUsage()
+				os.Exit(1)
+			}
 		}
+	}
+
+	if isInteractiveTTY(os.Stdin) {
+		printUsage()
+		return
 	}
 
 	// Default mode: stdio Native Messaging host
@@ -812,7 +871,7 @@ func main() {
 			_ = writer.Flush()
 			os.Exit(1)
 		}
-		responses := handleRequest(req, runtime.GOOS, homeDir)
+		responses := handleRequest(req, runtime.GOOS, homeDir, os.Getenv)
 		for _, res := range responses {
 			if err := writeNativeMessage(writer, res); err != nil {
 				os.Exit(1)

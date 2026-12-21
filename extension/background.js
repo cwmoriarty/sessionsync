@@ -256,11 +256,9 @@ async function restoreTabsWithGroups(rawItems, newWindow) {
   }
 
   let createdTabs = [];
-  let targetWindowId;
 
   if (newWindow) {
     const win = await chrome.windows.create({ url: normalizedItems.map((i) => i.url) });
-    targetWindowId = win?.id;
     createdTabs = win?.tabs || [];
   } else {
     for (const item of normalizedItems) {
@@ -271,7 +269,6 @@ async function restoreTabsWithGroups(rawItems, newWindow) {
       });
       createdTabs.push(tab);
     }
-    targetWindowId = createdTabs[0]?.windowId;
   }
 
   // Apply pinned state for new window tabs
@@ -305,10 +302,7 @@ async function restoreTabsWithGroups(rawItems, newWindow) {
     for (const { meta, tabIds } of groupBuckets.values()) {
       if (tabIds.length === 0) continue;
       try {
-        const groupOpts = targetWindowId !== undefined
-          ? { tabIds, createProperties: { windowId: targetWindowId } }
-          : { tabIds };
-        const groupId = await chrome.tabs.group(groupOpts);
+        const groupId = await chrome.tabs.group({ tabIds });
         const updateProps = {};
         if (meta.title) updateProps.title = meta.title;
         if (VALID_GROUP_COLORS.has(meta.color)) updateProps.color = meta.color;

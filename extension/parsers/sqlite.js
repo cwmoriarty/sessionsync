@@ -50,10 +50,11 @@ function decodeText(bytes, encoding) {
 
 function parseColumnNamesFromCreateSql(sql) {
   if (typeof sql !== 'string') return [];
-  const open = sql.indexOf('(');
-  const close = sql.lastIndexOf(')');
+  const cleaned = sql.replace(/--[^\r\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  const open = cleaned.indexOf('(');
+  const close = cleaned.lastIndexOf(')');
   if (open === -1 || close <= open) return [];
-  const body = sql.slice(open + 1, close);
+  const body = cleaned.slice(open + 1, close);
 
   // Split top-level comma-separated definitions (respecting nested parentheses and quotes)
   const parts = [];
@@ -255,7 +256,9 @@ export function openSqliteReadOnly(bytes) {
         const rightMostChild = pv.getUint32(headerOffset + 8, false);
         const ptrStart = headerOffset + 12;
         for (let i = 0; i < cellCount; i++) {
+          if (ptrStart + i * 2 + 2 > page.length) break;
           const cellOffset = pv.getUint16(ptrStart + i * 2, false);
+          if (cellOffset + 4 > page.length) continue;
           const leftChild = pv.getUint32(cellOffset, false);
           walk(leftChild);
         }
@@ -264,7 +267,9 @@ export function openSqliteReadOnly(bytes) {
         // Leaf table B-tree page
         const ptrStart = headerOffset + 8;
         for (let i = 0; i < cellCount; i++) {
+          if (ptrStart + i * 2 + 2 > page.length) break;
           const cellOffset = pv.getUint16(ptrStart + i * 2, false);
+          if (cellOffset >= page.length) continue;
           const pSize = readVarint(page, cellOffset);
           const rowId = readVarint(page, pSize.next);
           const payload = assemblePayload(page, rowId.next, Number(pSize.value));

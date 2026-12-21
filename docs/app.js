@@ -1,6 +1,18 @@
 import { parseSessionBuffer, sessionToMarkdown, diffSessions } from './parsers/index.js';
 import { TARGET_START_PATHS, detectClientOs } from './parsers/paths.js';
 
+const SAFE_GROUP_COLORS = new Set([
+  'grey',
+  'blue',
+  'red',
+  'yellow',
+  'green',
+  'pink',
+  'purple',
+  'cyan',
+  'orange',
+]);
+
 let currentSession = null;
 let diffResult = null;
 let selectedOs = detectClientOs();
@@ -265,7 +277,8 @@ function render() {
       title.textContent = tab.title || tab.url;
       if (tab.group) {
         const pill = document.createElement('span');
-        pill.className = `group-pill group-color-${tab.group.color || 'grey'}`;
+        const safeColor = SAFE_GROUP_COLORS.has(tab.group.color) ? tab.group.color : 'grey';
+        pill.className = `group-pill group-color-${safeColor}`;
         pill.textContent = tab.group.title || 'Group';
         title.append(pill);
       }

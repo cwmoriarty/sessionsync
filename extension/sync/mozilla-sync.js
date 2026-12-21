@@ -504,6 +504,7 @@ export async function exchangeFxaCodeForSyncCredentials({
       grant_type: 'authorization_code',
       redirect_uri: redirectUri,
     }),
+    signal: timeoutSignal(),
   });
   if (!res.ok) {
     throw new Error(`Mozilla OAuth token exchange returned HTTP ${res.status}.`);

@@ -5,6 +5,7 @@
  * Strictly read-only on user profile files.
  */
 
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +13,7 @@ import { scanProfiles, isAllowedSessionFilename } from './scanner.js';
 import { parseSessionBuffer } from '../extension/parsers/index.js';
 
 export const HOST_NAME = 'com.sessionsync.host';
-export const HOST_VERSION = '0.3.1';
+export const HOST_VERSION = '0.3.2';
 export const MAX_FILE_BYTES = 64 * 1024 * 1024; // 64 MB read safety cap
 export const CHUNK_CHAR_LIMIT = 650_000; // Safely below Chrome/Firefox 1 MB Native Messaging limit
 
@@ -188,8 +189,79 @@ function startStdioHost() {
   });
 }
 
-// Run only when executed directly
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
+function printUsage() {
+  console.log(`SessionSync Native Messaging helper
+Usage:
+  sessionsync-host --install [--chrome-id <id>] [--firefox-id <id>]
+  sessionsync-host --uninstall
+  sessionsync-host --scan [--dir <backup-folder>]
+  sessionsync-host --version`);
+}
+
+function getFlagValue(args, flag) {
+  const idx = args.indexOf(flag);
+  return idx !== -1 && idx + 1 < args.length ? args[idx + 1] : '';
+}
+
+async function runCliOrHost() {
+  const args = process.argv.slice(2);
+  if (args.length > 0) {
+    switch (args[0]) {
+      case '--version':
+      case '-v':
+        console.log(HOST_VERSION);
+        return;
+      case '--help':
+      case '-h':
+        printUsage();
+        return;
+      case '--scan': {
+        const customDir = getFlagValue(args, '--dir') || undefined;
+        const files = await scanProfiles({ customDir });
+        console.log(JSON.stringify(files, null, 2));
+        return;
+      }
+      case '--install': {
+        const { cmdInstallHost } = await import('../bin/sessionsync.js');
+        await cmdInstallHost(args.slice(1));
+        return;
+      }
+      case '--uninstall': {
+        const { cmdUninstallHost } = await import('../bin/sessionsync.js');
+        await cmdUninstallHost();
+        return;
+      }
+      default:
+        if (args[0].startsWith('-') && !args[0].startsWith('--parent-window')) {
+          console.error(`Unknown flag: ${args[0]}\n`);
+          printUsage();
+          process.exitCode = 1;
+          return;
+        }
+        break;
+    }
+  }
+
+  if (process.stdin.isTTY) {
+    printUsage();
+    return;
+  }
+
   startStdioHost();
+}
+
+function isExecutedDirectly() {
+  if (!process.argv[1]) return false;
+  try {
+    return fsSync.realpathSync(process.argv[1]) === fsSync.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  }
+}
+
+if (isExecutedDirectly()) {
+  runCliOrHost().catch((err) => {
+    console.error(err?.message || String(err));
+    process.exit(1);
+  });
 }

@@ -7,6 +7,18 @@ import {
   fetchMozillaSyncedTabs,
 } from './sync/mozilla-sync.js';
 
+const SAFE_GROUP_COLORS = new Set([
+  'grey',
+  'blue',
+  'red',
+  'yellow',
+  'green',
+  'pink',
+  'purple',
+  'cyan',
+  'orange',
+]);
+
 const copyTimers = new WeakMap();
 let lastCopyMessage = '';
 let statusTimer = null;
@@ -358,7 +370,8 @@ function renderActiveSession() {
       }
       if (tab.group) {
         const pill = document.createElement('span');
-        pill.className = `group-pill group-color-${tab.group.color || 'grey'}`;
+        const safeColor = SAFE_GROUP_COLORS.has(tab.group.color) ? tab.group.color : 'grey';
+        pill.className = `group-pill group-color-${safeColor}`;
         pill.textContent = tab.group.title || 'Group';
         titleLine.append(pill);
       }
@@ -504,6 +517,7 @@ async function handleFiles(fileList) {
         meta: `${session.format} · ${formatBytes(file.size)}`,
         session,
       });
+      state.loadedSessions.set(id, { label: file.name, session });
       lastId = id;
       lastSession = session;
     } catch (err) {

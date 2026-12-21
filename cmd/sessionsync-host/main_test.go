@@ -24,6 +24,8 @@ func TestNativeFramingRoundTrip(t *testing.T) {
 
 func TestScanAndReadFile(t *testing.T) {
 	tmpHome := t.TempDir()
+	emptyEnv := func(string) string { return "" }
+
 	chromeSessions := filepath.Join(tmpHome, ".config", "google-chrome", "Default", "Sessions")
 	if err := os.MkdirAll(chromeSessions, 0o755); err != nil {
 		t.Fatal(err)
@@ -38,12 +40,31 @@ func TestScanAndReadFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	files := scanProfiles("linux", tmpHome, "")
+	files := scanProfiles("linux", tmpHome, "", emptyEnv)
 	if len(files) != 2 {
 		t.Fatalf("expected 2 discovered files (Session + History), got %d", len(files))
 	}
 
-	res := handleRequest(NativeRequest{ID: "r1", Type: "read_file", Path: sessionPath}, "linux", tmpHome)
+	// Also verify XDG_CONFIG_HOME override works deterministically
+	xdgDir := filepath.Join(tmpHome, "custom-xdg")
+	xdgSessions := filepath.Join(xdgDir, "chromium", "Default", "Sessions")
+	if err := os.MkdirAll(xdgSessions, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(xdgSessions, "Tabs_777"), payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	xdgFiles := scanProfiles("linux", tmpHome, "", func(k string) string {
+		if k == "XDG_CONFIG_HOME" {
+			return xdgDir
+		}
+		return ""
+	})
+	if len(xdgFiles) != 1 || xdgFiles[0].Name != "Tabs_777" {
+		t.Fatalf("expected 1 XDG_CONFIG_HOME file (Tabs_777), got %+v", xdgFiles)
+	}
+
+	res := handleRequest(NativeRequest{ID: "r1", Type: "read_file", Path: sessionPath}, "linux", tmpHome, emptyEnv)
 	if len(res) != 1 || res[0]["ok"] != true {
 		t.Fatalf("unexpected read_file response: %+v", res)
 	}
@@ -55,16 +76,17 @@ func TestScanAndReadFile(t *testing.T) {
 
 func TestReadFileChunking(t *testing.T) {
 	tmpDir := t.TempDir()
+	emptyEnv := func(string) string { return "" }
 	bigPath := filepath.Join(tmpDir, "Session_99999")
-	// 600 KB raw -> ~800 KB base64 (> 650 KB chunkCharLimit -> 2 chunks)
-	raw := bytes.Repeat([]byte("A"), 600*1024)
+	// 600 KB raw with valid SNSS magic -> ~800 KB base64 (> 650 KB chunkCharLimit -> 2 chunks)
+	raw := append([]byte("SNSS\x03\x00\x00\x00"), bytes.Repeat([]byte("A"), 600*1024)...)
 	if err := os.WriteFile(bigPath, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	res := handleRequest(NativeRequest{ID: "c1", Type: "read_file", Path: bigPath}, "linux", tmpDir)
+	res := handleRequest(NativeRequest{ID: "c1", Type: "read_file", Path: bigPath}, "linux", tmpDir, emptyEnv)
 	if len(res) < 2 {
-		t.Fatalf("expected chunked response (>=2 chunks), got %d", len(res))
+		t.Fatalf("expected chunked response (>=2 chunks), got %d: %+v", len(res), res)
 	}
 	var joined string
 	for i, chunk := range res {
@@ -79,14 +101,15 @@ func TestReadFileChunking(t *testing.T) {
 	}
 }
 
-func TestReadFileRejectsNonSessionAndSymlinks(t *testing.T) {
+func TestReadFileRejectsNonSessionSymlinksAndBadMagic(t *testing.T) {
 	tmpDir := t.TempDir()
+	emptyEnv := func(string) string { return "" }
 	secretPath := filepath.Join(tmpDir, "id_rsa")
 	if err := os.WriteFile(secretPath, []byte("PRIVATE KEY"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	res := handleRequest(NativeRequest{ID: "s1", Type: "read_file", Path: secretPath}, "linux", tmpDir)
+	res := handleRequest(NativeRequest{ID: "s1", Type: "read_file", Path: secretPath}, "linux", tmpDir, emptyEnv)
 	if res[0]["ok"] != false {
 		t.Fatalf("expected non-session file to be rejected, got %+v", res[0])
 	}
@@ -95,8 +118,18 @@ func TestReadFileRejectsNonSessionAndSymlinks(t *testing.T) {
 	if err := os.Symlink(secretPath, symlinkPath); err != nil {
 		t.Fatal(err)
 	}
-	resSym := handleRequest(NativeRequest{ID: "s2", Type: "read_file", Path: symlinkPath}, "linux", tmpDir)
+	resSym := handleRequest(NativeRequest{ID: "s2", Type: "read_file", Path: symlinkPath}, "linux", tmpDir, emptyEnv)
 	if resSym[0]["ok"] != false {
 		t.Fatalf("expected symlink to non-session file to be rejected, got %+v", resSym[0])
+	}
+
+	// Plaintext file named "History" (e.g. shell history, not SQLite) must be rejected by magic check
+	fakeHistory := filepath.Join(tmpDir, "History")
+	if err := os.WriteFile(fakeHistory, []byte("export AWS_SECRET_ACCESS_KEY=secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resFake := handleRequest(NativeRequest{ID: "s3", Type: "read_file", Path: fakeHistory}, "linux", tmpDir, emptyEnv)
+	if resFake[0]["ok"] != false {
+		t.Fatalf("expected plaintext History file to be rejected by magic check, got %+v", resFake[0])
 	}
 }

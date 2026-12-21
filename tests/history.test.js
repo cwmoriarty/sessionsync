@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { parseSessionBuffer, parseHistoryDatabase } from '../extension/parsers/index.js';
+import { parseSessionBuffer, parseHistoryDatabase, openSqliteReadOnly } from '../extension/parsers/index.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -90,4 +90,37 @@ test('Firefox places.sqlite fallback parser extracts visited URLs grouped by dat
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('SQLite reader survives corrupted B-tree cell counts without RangeError and JSON group colors are sanitized', () => {
+  // Craft a minimal 512-byte SQLite file with leaf pageType 0x0d and bogus cellCount = 60000
+  const buf = new Uint8Array(512);
+  const magic = new TextEncoder().encode('SQLite format 3\0');
+  buf.set(magic, 0);
+  const dv = new DataView(buf.buffer);
+  dv.setUint16(16, 512, false); // pageSize 512
+  buf[100] = 0x0d; // leaf table B-tree
+  dv.setUint16(103, 60000, false); // bogus cellCount > page size
+  const db = openSqliteReadOnly(buf);
+  assert.equal(db.tables.size, 0);
+
+  // Verify untrusted JSON group.color cannot inject space-separated CSS classes
+  const maliciousJson = new TextEncoder().encode(
+    JSON.stringify({
+      windows: [
+        {
+          title: 'Win',
+          tabs: [
+            {
+              url: 'https://sessionsync.app/',
+              title: 'App',
+              group: { id: 'g1', title: 'Work', color: 'green status-banner error' },
+            },
+          ],
+        },
+      ],
+    })
+  );
+  const parsed = parseSessionBuffer(maliciousJson, { sourceName: 'export.json' });
+  assert.equal(parsed.windows[0].tabs[0].group.color, 'grey');
 });

@@ -59,6 +59,30 @@ function normalizeGenericJson(data, sourceName) {
       return normalized;
     }
 
+    const validColors = new Set([
+      'grey',
+      'blue',
+      'red',
+      'yellow',
+      'green',
+      'pink',
+      'purple',
+      'cyan',
+      'orange',
+    ]);
+
+    const sanitizeGroup = (g) => {
+      if (!g || typeof g !== 'object') return null;
+      const rawColor = String(g.color || 'grey').toLowerCase();
+      const color = rawColor === 'gray' ? 'grey' : validColors.has(rawColor) ? rawColor : 'grey';
+      return {
+        id: g.id ? String(g.id) : undefined,
+        title: typeof g.title === 'string' && g.title.trim() ? g.title.trim() : 'Group',
+        color,
+        collapsed: Boolean(g.collapsed),
+      };
+    };
+
     const sanitizeTabs = (list, prefix) =>
       (Array.isArray(list) ? list : [])
         .filter((t) => t && typeof t.url === 'string' && t.url.length > 0)
@@ -69,7 +93,7 @@ function normalizeGenericJson(data, sourceName) {
           pinned: Boolean(t.pinned),
           hidden: Boolean(t.hidden),
           lastAccessed: t.lastAccessed || null,
-          group: t.group && typeof t.group === 'object' ? t.group : null,
+          group: sanitizeGroup(t.group),
         }));
 
     return {

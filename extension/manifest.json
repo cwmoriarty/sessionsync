@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SessionSync",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Inspect and recover browser tabs, windows, tab groups, and sessions from local profiles, backup files, and cloud sync.",
   "author": "cwmoriarty",
   "homepage_url": "https://sessionsync.app",

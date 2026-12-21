@@ -2,11 +2,16 @@
 # Usage: .\install.ps1 [-ChromeId <extension-id>] [-FirefoxId sessionsync@sessionsync.app]
 
 param(
-  [string]$ChromeId = "",
+  [string]$ChromeId = $env:SESSIONSYNC_CHROME_ID,
   [string]$FirefoxId = "sessionsync@sessionsync.app"
 )
 
 $ErrorActionPreference = "Stop"
+
+if ($ChromeId -and ($ChromeId -notmatch '^[a-p]{32}$')) {
+  Write-Error "Invalid -ChromeId '$ChromeId' (expected 32 lowercase letters a-p from chrome://extensions)."
+  exit 1
+}
 
 $HostName = "com.sessionsync.host"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path

@@ -95,4 +95,4 @@ npm run sync:parsers  # Sync extension/parsers -> docs/parsers
 
 ## Privacy
 
-SessionSync makes zero network requests. Profile scanning is strictly read-only and all parsing happens locally. See [docs/privacy.html](docs/privacy.html).
+SessionSync makes no background or third-party network requests. Profile scanning is strictly read-only and all parsing runs locally; network access is requested only if you explicitly connect optional Mozilla Cloud Sync. See [docs/privacy.html](docs/privacy.html).

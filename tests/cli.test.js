@@ -9,13 +9,31 @@ import { compressMozLz4 } from '../extension/parsers/index.js';
 
 const execFileAsync = promisify(execFile);
 const CLI_PATH = path.resolve('bin/sessionsync.js');
+const HOST_PATH = path.resolve('native-host/host.js');
 
-test('sessionsync CLI outputs version and extension-path', async () => {
+test('sessionsync CLI and sessionsync-host CLI both output matching versions and extension-path', async () => {
   const ver = await execFileAsync(process.execPath, [CLI_PATH, '--version']);
   assert.match(ver.stdout.trim(), /^\d+\.\d+\.\d+$/);
 
+  const hostVer = await execFileAsync(process.execPath, [HOST_PATH, '--version']);
+  assert.equal(hostVer.stdout.trim(), ver.stdout.trim());
+
   const ext = await execFileAsync(process.execPath, [CLI_PATH, 'extension-path']);
   assert.ok(ext.stdout.trim().endsWith('/extension') || ext.stdout.trim().endsWith('\\extension'));
+});
+
+test('extension/parsers and docs/parsers stay byte-for-byte in sync', async () => {
+  const extDir = path.resolve('extension/parsers');
+  const docsDir = path.resolve('docs/parsers');
+  const [extFiles, docsFiles] = await Promise.all([fs.readdir(extDir), fs.readdir(docsDir)]);
+  assert.deepEqual(extFiles.sort(), docsFiles.sort());
+  for (const name of extFiles) {
+    const [a, b] = await Promise.all([
+      fs.readFile(path.join(extDir, name)),
+      fs.readFile(path.join(docsDir, name)),
+    ]);
+    assert.equal(Buffer.compare(a, b), 0, `Parser drift detected in ${name}; run npm run sync:parsers`);
+  }
 });
 
 test('sessionsync CLI dumps a mozLz4 session file to JSON and Markdown', async () => {

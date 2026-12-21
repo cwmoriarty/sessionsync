@@ -4,12 +4,14 @@
  * Commands:
  *   sessionsync scan [--dir <folder>] [--json]
  *   sessionsync dump <file> [--json | --markdown]
+ *   sessionsync diff <backup-file> <current-file> [--json | --markdown]
  *   sessionsync install-host [--chrome-id <id>] [--firefox-id <id>]
  *   sessionsync uninstall-host
  *   sessionsync extension-path
  *   sessionsync --version
  */
 
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -188,7 +190,7 @@ async function cmdDiff(args) {
   }
 }
 
-async function cmdInstallHost(args) {
+export async function cmdInstallHost(args) {
   const dirs = getNativeHostDirs();
   if (!dirs) {
     console.error('Use native-host\\install.ps1 on Windows.');
@@ -257,7 +259,7 @@ async function cmdInstallHost(args) {
   console.log('Done. Reload SessionSync in your browser to scan local profiles.');
 }
 
-async function cmdUninstallHost() {
+export async function cmdUninstallHost() {
   const dirs = getNativeHostDirs();
   if (!dirs) {
     console.error('On Windows, remove the HKCU NativeMessagingHosts registry keys.');
@@ -331,7 +333,18 @@ async function main() {
   process.exitCode = 1;
 }
 
-main().catch((err) => {
-  console.error(err?.message || String(err));
-  process.exit(1);
-});
+function isExecutedDirectly() {
+  if (!process.argv[1]) return false;
+  try {
+    return fsSync.realpathSync(process.argv[1]) === fsSync.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  }
+}
+
+if (isExecutedDirectly()) {
+  main().catch((err) => {
+    console.error(err?.message || String(err));
+    process.exit(1);
+  });
+}
