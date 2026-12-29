@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>SessionSync — Session and Tab Recovery</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
+  <link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Session sources">
+      <header class="brand">
+        <img src="icons/icon-32.png" alt="" width="28" height="28">
+        <div>
+          <h1>SessionSync</h1>
+          <p class="subtitle">Local session and tab recovery</p>
+        </div>
+      </header>
+
+      <section class="source-group" aria-labelledby="heading-backup">
+        <h2 id="heading-backup">Backup Files</h2>
+        <div id="drop-zone" class="drop-zone">
+          <p class="drop-title">Drop session files here</p>
+          <p class="drop-hint"><code>.jsonlz4</code>, <code>Session_*</code>, <code>Tabs_*</code>, <code>.plist</code>, <code>CloudTabs.db</code>, <code>History</code>, <code>places.sqlite</code>, or <code>.json</code></p>
+          <input id="file-input" type="file" multiple hidden>
+          <button id="browse-btn" type="button" class="btn btn-secondary btn-sm">Choose Files</button>
+        </div>
+        <details class="paths-drawer">
+          <summary>Target start paths</summary>
+          <div class="paths-drawer-body">
+            <div class="os-switcher" role="group" aria-label="Operating system">
+              <button type="button" class="os-btn" data-os="darwin" aria-pressed="false">macOS</button>
+              <button type="button" class="os-btn" data-os="win32" aria-pressed="false">Windows</button>
+              <button type="button" class="os-btn" data-os="linux" aria-pressed="false">Linux</button>
+            </div>
+            <p id="start-paths-hint" class="paths-hint"></p>
+            <ul id="start-paths-list" class="paths-mini-list" role="list"></ul>
+          </div>
+        </details>
+        <ul id="dropped-list" class="source-list" role="list" hidden></ul>
+      </section>
+
+      <section class="source-group" aria-labelledby="heading-local">
+        <div class="section-head">
+          <h2 id="heading-local">Local Profiles</h2>
+          <button id="rescan-btn" type="button" class="btn-link">Rescan</button>
+        </div>
+        <div class="custom-dir-row">
+          <input id="custom-dir-input" type="text" placeholder="Backup folder path…" aria-label="Backup folder path">
+          <button id="scan-dir-btn" type="button" class="btn btn-secondary btn-sm">Scan</button>
+        </div>
+        <div id="host-status" class="host-status">Checking local helper…</div>
+        <ul id="local-list" class="source-list" role="list" hidden></ul>
+      </section>
+
+      <section class="source-group" aria-labelledby="heading-live">
+        <div class="section-head">
+          <h2 id="heading-live">Live and Synced</h2>
+          <button id="refresh-live-btn" type="button" class="btn-link">Refresh</button>
+        </div>
+        <ul id="live-list" class="source-list" role="list"></ul>
+
+        <details class="paths-drawer" id="mozilla-sync-drawer">
+          <summary>Mozilla Sync</summary>
+          <div class="sync-form">
+            <label class="field-label" for="fxa-client-id">
+              <span>Client ID</span>
+              <input id="fxa-client-id" type="text" autocomplete="off" placeholder="OAuth client_id">
+            </label>
+            <div class="field-label">
+              <div class="path-mini-top">
+                <span>Redirect URI</span>
+                <span class="copy">
+                  <button type="button" class="copy-button" command="--copy" commandfor="fxa-redirect-uri" aria-label="Copy Redirect URI">
+                    <svg class="icon-copy" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    <svg class="icon-check" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  </button>
+                  <span class="copy-tip" role="status"></span>
+                </span>
+              </div>
+              <code id="fxa-redirect-uri" class="path-mini-code"></code>
+            </div>
+            <button id="fxa-oauth-btn" type="button" class="btn btn-primary btn-sm">Sign in with Mozilla</button>
+
+            <details class="manual-sync-details">
+              <summary>Manual Tokens</summary>
+              <form id="mozilla-sync-form" class="sync-form-inner">
+                <label class="field-label" for="fxa-token">
+                  <span>Access Token</span>
+                  <input id="fxa-token" type="password" autocomplete="off" placeholder="Bearer token">
+                </label>
+                <label class="field-label" for="fxa-key-id">
+                  <span>Key ID</span>
+                  <input id="fxa-key-id" type="text" autocomplete="off" placeholder="X-KeyID">
+                </label>
+                <label class="field-label" for="fxa-ksync">
+                  <span>Sync Key</span>
+                  <input id="fxa-ksync" type="password" autocomplete="off" placeholder="Hex or base64">
+                </label>
+                <button id="fxa-connect-btn" type="submit" class="btn btn-secondary btn-sm">Fetch Tabs</button>
+              </form>
+            </details>
+          </div>
+        </details>
+      </section>
+    </aside>
+
+    <main class="main-pane">
+      <header class="toolbar">
+        <div class="search-wrap">
+          <input id="search-input" type="search" placeholder="Filter tabs by title or URL…" aria-label="Filter tabs">
+        </div>
+        <div class="toolbar-actions">
+          <button id="toggle-all-btn" type="button" class="btn btn-secondary" aria-expanded="true" hidden>
+            <span class="expand">Expand all</span>
+            <span class="collapse">Collapse all</span>
+          </button>
+          <button id="restore-selected-btn" type="button" class="btn btn-primary" disabled>Restore Selected (0)</button>
+          <button id="restore-selected-win-btn" type="button" class="btn btn-secondary" disabled>Open Selected in Window</button>
+          <button id="export-md-btn" type="button" class="btn btn-secondary" disabled>Export MD</button>
+          <button id="export-json-btn" type="button" class="btn btn-secondary" disabled>Export JSON</button>
+        </div>
+      </header>
+
+      <div id="status-banner" class="status-banner" role="status" aria-live="polite" hidden></div>
+
+      <section id="session-header" class="session-header" hidden>
+        <div>
+          <h2 id="session-title"></h2>
+          <p id="session-meta" class="muted"></p>
+        </div>
+        <div class="session-header-actions">
+          <label class="compare-label">
+            <span>Diff vs:</span>
+            <select id="diff-select" aria-label="Compare session against baseline">
+              <option value="">None (show all)</option>
+              <option value="__open__">Currently Open Tabs</option>
+            </select>
+          </label>
+          <button id="select-all-btn" type="button" class="btn btn-secondary btn-sm">Select Visible</button>
+          <button id="clear-selection-btn" type="button" class="btn btn-secondary btn-sm">Clear</button>
+        </div>
+      </section>
+
+      <div id="diff-banner" class="diff-banner" hidden></div>
+
+      <div id="warnings-box" class="warnings-box" hidden></div>
+
+      <div id="empty-state" class="empty-state">
+        <h2>Inspect or recover a browser session</h2>
+        <p>Select a local profile file on the left, browse live/synced tabs, or drop a copied backup file from Firefox, Chrome, Brave, Edge, or Arc.</p>
+        <p class="muted">Everything runs locally on your computer. No session data leaves your device.</p>
+      </div>
+
+      <section id="windows-container" class="accordion" aria-label="Recovered windows and tabs"></section>
+    </main>
+  </div>
+
+  <script type="module" src="viewer.js"></script>
+</body>
+</html>
