@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import {
   buildBinaryPlist,
   isSafariCloudTabs,
+  isSafariTabsDb,
   parseSessionBuffer,
 } from '../extension/parsers/index.js';
 
@@ -200,4 +201,48 @@ test('XML plist parser ignores XML comments and malformed bplist00 throws cleanl
   const corrupt = new Uint8Array(64);
   corrupt.set([0x62, 0x70, 0x6c, 0x69, 0x73, 0x74, 0x30, 0x30], 0);
   assert.throws(() => parseSessionBuffer(corrupt, { sourceName: 'bad.plist' }), /Corrupt bplist00 trailer/);
+});
+
+test('SafariTabs.db SQLite reader parses modern Safari open windows, Tab Groups, and closed tabs', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sessionsync-safaritabs-'));
+  const dbPath = path.join(tmpDir, 'SafariTabs.db');
+  try {
+    const sql = `
+      CREATE TABLE windows (id INTEGER PRIMARY KEY, uuid TEXT NOT NULL);
+      CREATE TABLE bookmarks (
+        id INTEGER PRIMARY KEY,
+        parent INTEGER,
+        type INTEGER,
+        title TEXT,
+        url TEXT,
+        hidden INTEGER DEFAULT 0,
+        deleted INTEGER DEFAULT 0,
+        order_index INTEGER NOT NULL,
+        external_uuid TEXT,
+        last_modified REAL,
+        date_closed REAL
+      );
+      INSERT INTO bookmarks VALUES (10, 0, 1, 'Work Research', NULL, 0, 0, 1, 'grp-1', 787500100, NULL);
+      INSERT INTO bookmarks VALUES (11, 10, 0, 'SessionSync', 'https://sessionsync.app/', 0, 0, 2, 'tab-2', 787500200, NULL);
+      INSERT INTO bookmarks VALUES (12, 10, 0, 'GitHub', 'https://github.com/cwmoriarty/sessionsync', 0, 0, 1, 'tab-1', 787500150, NULL);
+      INSERT INTO bookmarks VALUES (13, 10, 0, 'Deleted Tab', 'https://deleted.example/', 0, 1, 3, 'tab-3', 787500300, NULL);
+      INSERT INTO bookmarks VALUES (14, 10, 0, 'Closed Tab', 'https://closed.example/', 0, 0, 4, 'tab-4', 787500400, 787500400);
+    `;
+    await execFileAsync('sqlite3', [dbPath, sql]);
+    const raw = new Uint8Array(await fs.readFile(dbPath));
+    assert.equal(isSafariTabsDb(raw), true);
+
+    const session = parseSessionBuffer(raw, { sourceName: 'SafariTabs.db' });
+    assert.equal(session.format, 'safari-tabsdb');
+    assert.equal(session.windows.length, 1);
+    assert.equal(session.windows[0].title, 'Work Research');
+    assert.equal(session.windows[0].tabs.length, 2);
+    // Ordered by order_index (1 before 2)
+    assert.equal(session.windows[0].tabs[0].url, 'https://github.com/cwmoriarty/sessionsync');
+    assert.equal(session.windows[0].tabs[1].url, 'https://sessionsync.app/');
+    assert.equal(session.closedTabs.length, 1);
+    assert.equal(session.closedTabs[0].url, 'https://closed.example/');
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
 });

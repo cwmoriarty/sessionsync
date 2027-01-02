@@ -11,6 +11,10 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <button id="theme-toggle-btn" type="button" class="btn btn-icon theme-toggle" aria-label="Switch theme" title="Switch theme">
+    <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+    <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+  </button>
   <main class="container">
     <header class="hero">
       <img class="hero-icon" src="assets/icon-128.png" alt="SessionSync icon" width="64" height="64">
@@ -25,11 +29,11 @@
 
     <section id="inspector" class="card" aria-labelledby="inspector-heading">
       <h2 id="inspector-heading">Local Backup File Inspector</h2>
-      <p class="muted">Drop a copied Firefox (<code>.jsonlz4</code>, <code>.baklz4</code>, <code>places.sqlite</code>), Chrome/Chromium (<code>Session_*</code>, <code>Tabs_*</code>, <code>History</code>), Safari (<code>LastSession.plist</code>, <code>CloudTabs.db</code>), or JSON session file here. Drop two files at once to compare them. Parsing runs entirely in your browser—nothing is uploaded.</p>
+      <p class="muted">Drop a copied Firefox (<code>.jsonlz4</code>, <code>.baklz4</code>, <code>places.sqlite</code>), Chrome/Chromium (<code>Session_*</code>, <code>Tabs_*</code>, <code>History</code>), Safari (<code>SafariTabs.db</code>, <code>CloudTabs.db</code>, <code>LastSession.plist</code>, <code>History.db</code>), or JSON session file here. Drop two files at once to compare them. Parsing runs entirely in your browser—nothing is uploaded.</p>
 
       <div id="drop-zone" class="drop-zone">
         <p><strong>Drop session file(s) here</strong></p>
-        <p class="muted">Supports Firefox <code>sessionstore.jsonlz4</code> / <code>places.sqlite</code>, Chrome/Brave/Edge/Arc <code>Session_*</code> / <code>Tabs_*</code> / <code>History</code>, and Safari <code>LastSession.plist</code> / <code>CloudTabs.db</code></p>
+        <p class="muted">Supports Firefox <code>sessionstore.jsonlz4</code> / <code>places.sqlite</code>, Chrome/Brave/Edge/Arc <code>Session_*</code> / <code>Tabs_*</code> / <code>History</code>, and Safari <code>SafariTabs.db</code> / <code>CloudTabs.db</code> / <code>.plist</code> / <code>History.db</code></p>
         <input id="file-input" type="file" multiple hidden>
         <button id="browse-btn" type="button" class="btn btn-primary btn-sm">Choose Files</button>
       </div>
@@ -56,6 +60,7 @@
         <input id="diff-file-input" type="file" hidden>
         <button id="diff-file-btn" type="button" class="btn btn-sm">Compare vs. 2nd File</button>
         <button id="clear-diff-btn" type="button" class="btn btn-sm" hidden>Clear Diff</button>
+        <button id="copy-urls-btn" type="button" class="btn btn-sm">Copy URLs</button>
         <button id="export-md-btn" type="button" class="btn btn-sm">Export Markdown</button>
         <button id="export-json-btn" type="button" class="btn btn-sm">Export JSON</button>
       </div>
@@ -124,7 +129,7 @@ chmod +x ./sessionsync-host-darwin-arm64
             <tr>
               <th scope="row">macOS</th>
               <td><code>~/Library/Application Support/.../*/Sessions/</code></td>
-              <td><code>~/Library/Application Support/Firefox/Profiles/*/</code><br><code>~/Library/Safari/</code> (<code>LastSession.plist</code>, <code>CloudTabs.db</code>)</td>
+              <td><code>~/Library/Application Support/Firefox/Profiles/*/</code><br><code>~/Library/Containers/com.apple.Safari/Data/Library/Safari/</code> (<code>SafariTabs.db</code>, <code>CloudTabs.db</code>)<br><code>~/Library/Safari/</code> (<code>RecentlyClosedTabs.plist</code>, <code>History.db</code>)</td>
             </tr>
             <tr>
               <th scope="row">Linux</th>

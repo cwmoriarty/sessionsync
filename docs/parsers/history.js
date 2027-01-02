@@ -9,7 +9,15 @@
 import { isSqlite, openSqliteReadOnly } from './sqlite.js';
 
 const WINDOWS_EPOCH_OFFSET_MS = 11644473600000;
+const APPLE_EPOCH_OFFSET_MS = 978307200000;
 const DEFAULT_MAX_ITEMS = 500;
+
+function safariSecondsToUnixMs(val) {
+  if (typeof val !== 'number' || !Number.isFinite(val) || val <= 0) return null;
+  const ms = Math.round(APPLE_EPOCH_OFFSET_MS + val * 1000);
+  if (ms < 946684800000 || ms > 4102444800000) return null;
+  return ms;
+}
 
 function chromeMicrosToUnixMs(val) {
   if (typeof val !== 'number' || !Number.isFinite(val) || val <= 0) return null;
@@ -54,17 +62,17 @@ export function isHistoryDatabase(bytes) {
   if (!isSqlite(bytes)) return false;
   try {
     const db = openSqliteReadOnly(bytes);
-    return db.tables.has('urls') || db.tables.has('moz_places');
+    return db.tables.has('urls') || db.tables.has('moz_places') || db.tables.has('history_items');
   } catch {
     return false;
   }
 }
 
 /**
- * Parse a Chrome `History` or Firefox `places.sqlite` buffer into SessionSync's normalized format.
+ * Parse a Chrome `History`, Firefox `places.sqlite`, or Safari `History.db` buffer into SessionSync's normalized format.
  * @param {Uint8Array} bytes
  * @param {string} [sourceName]
- * @param {{ maxItems?: number }} [options]
+ * @param {{ maxItems?: number, db?: ReturnType<typeof openSqliteReadOnly> }} [options]
  */
 export function parseHistoryDatabase(bytes, sourceName = 'History', options = {}) {
   const maxItems = options.maxItems || DEFAULT_MAX_ITEMS;
@@ -76,8 +84,11 @@ export function parseHistoryDatabase(bytes, sourceName = 'History', options = {}
   if (db.tables.has('urls')) {
     return parseChromeHistory(db, sourceName, maxItems);
   }
+  if (db.tables.has('history_items')) {
+    return parseSafariHistory(db, sourceName, maxItems);
+  }
 
-  throw new Error('SQLite database is not a recognized Chrome History or Firefox places.sqlite file.');
+  throw new Error('SQLite database is not a recognized Chrome History, Firefox places.sqlite, or Safari History.db file.');
 }
 
 function parseChromeHistory(db, sourceName, maxItems) {
@@ -160,6 +171,61 @@ function parseFirefoxPlaces(db, sourceName, maxItems) {
     sourceName,
     timestamp: capped[0]?.lastAccessed || null,
     windows: groupByVisitDay(capped, 'ff-place'),
+    closedWindows: [],
+    closedTabs: [],
+    warnings,
+  };
+}
+
+function parseSafariHistory(db, sourceName, maxItems) {
+  const itemRows = db.readTable('history_items');
+  const visitRows = db.tables.has('history_visits') ? db.readTable('history_visits') : [];
+
+  const latestVisitByItem = new Map();
+  for (const v of visitRows) {
+    const itemId = v.history_item;
+    if (itemId == null) continue;
+    const ms = safariSecondsToUnixMs(v.visit_time);
+    const title = typeof v.title === 'string' && v.title.trim() ? v.title.trim() : '';
+    const prev = latestVisitByItem.get(itemId);
+    if (!prev || (ms || 0) >= (prev.ms || 0)) {
+      latestVisitByItem.set(itemId, { ms: ms || prev?.ms || null, title: title || prev?.title || '' });
+    } else if (!prev.title && title) {
+      prev.title = title;
+    }
+  }
+
+  const entries = [];
+  for (const row of itemRows) {
+    const url = row.url;
+    if (typeof url !== 'string' || !/^https?:/i.test(url)) continue;
+    const visit = latestVisitByItem.get(row.id ?? row._rowid);
+    entries.push({
+      id: `sf-hist-${row.id ?? row._rowid}`,
+      title: visit?.title || url,
+      url,
+      pinned: false,
+      hidden: false,
+      lastAccessed: visit?.ms || null,
+      visitCount: typeof row.visit_count === 'number' ? row.visit_count : 1,
+    });
+  }
+
+  entries.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+  const totalCount = entries.length;
+  const capped = entries.slice(0, maxItems);
+  const warnings = [];
+  if (totalCount > maxItems) {
+    warnings.push(`Showing the ${maxItems} most recently visited pages out of ${totalCount} total Safari history entries.`);
+  }
+  warnings.push('Fallback history recovery: groups recent visits by date (window layouts are not stored in History.db).');
+
+  return {
+    format: 'safari-history',
+    browserHint: 'Safari History',
+    sourceName,
+    timestamp: capped[0]?.lastAccessed || null,
+    windows: groupByVisitDay(capped, 'sf-hist'),
     closedWindows: [],
     closedTabs: [],
     warnings,

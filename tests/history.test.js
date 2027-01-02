@@ -124,3 +124,28 @@ test('SQLite reader survives corrupted B-tree cell counts without RangeError and
   const parsed = parseSessionBuffer(maliciousJson, { sourceName: 'export.json' });
   assert.equal(parsed.windows[0].tabs[0].group.color, 'grey');
 });
+
+test('Safari History.db SQLite fallback parser joins history_items and history_visits grouped by date', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sessionsync-sfhist-'));
+  const dbPath = path.join(tmpDir, 'History.db');
+  try {
+    const sql = `
+      CREATE TABLE history_items (id INTEGER PRIMARY KEY, url TEXT NOT NULL, visit_count INTEGER NOT NULL);
+      CREATE TABLE history_visits (id INTEGER PRIMARY KEY, history_item INTEGER NOT NULL, visit_time REAL NOT NULL, title TEXT);
+      INSERT INTO history_items VALUES (1, 'https://sessionsync.app/', 3);
+      INSERT INTO history_items VALUES (2, 'https://milkweed.app/', 1);
+      INSERT INTO history_visits VALUES (10, 1, 787500100, 'SessionSync');
+      INSERT INTO history_visits VALUES (11, 2, 787500500, 'Milkweed');
+    `;
+    await execFileAsync('sqlite3', [dbPath, sql]);
+    const raw = new Uint8Array(await fs.readFile(dbPath));
+    const session = parseSessionBuffer(raw, { sourceName: 'History.db' });
+    assert.equal(session.format, 'safari-history');
+    assert.equal(session.stats.totalUrls, 2);
+    assert.equal(session.windows[0].tabs[0].url, 'https://milkweed.app/');
+    assert.equal(session.windows[0].tabs[0].title, 'Milkweed');
+    assert.equal(session.windows[0].tabs[1].url, 'https://sessionsync.app/');
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});

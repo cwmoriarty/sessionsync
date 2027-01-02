@@ -11,6 +11,8 @@ import {
   parseSafariPlist,
   isSafariCloudTabs,
   parseSafariCloudTabs,
+  isSafariTabsDb,
+  parseSafariTabsDb,
 } from './safari.js';
 import { isHistoryDatabase, parseHistoryDatabase } from './history.js';
 import { isSqlite, openSqliteReadOnly } from './sqlite.js';
@@ -27,7 +29,14 @@ export {
 } from './snss.js';
 export { isBinaryPlist, isXmlPlist, parsePlist, buildBinaryPlist } from './bplist.js';
 export { isSqlite, openSqliteReadOnly } from './sqlite.js';
-export { isSafariPlist, parseSafariPlist, isSafariCloudTabs, parseSafariCloudTabs } from './safari.js';
+export {
+  isSafariPlist,
+  parseSafariPlist,
+  isSafariCloudTabs,
+  parseSafariCloudTabs,
+  isSafariTabsDb,
+  parseSafariTabsDb,
+} from './safari.js';
 export { isHistoryDatabase, parseHistoryDatabase } from './history.js';
 export { normalizeUrlKey, flattenSessionTabs, dedupeTabs, diffSessions } from './diff.js';
 
@@ -169,7 +178,9 @@ export function parseSessionBuffer(input, options = {}) {
     const db = openSqliteReadOnly(bytes);
     if (db.tables.has('cloud_tabs')) {
       parsed = parseSafariCloudTabs(bytes, sourceName, { db });
-    } else if (db.tables.has('urls') || db.tables.has('moz_places')) {
+    } else if (db.tables.has('bookmarks') && db.tables.has('windows')) {
+      parsed = parseSafariTabsDb(bytes, sourceName, { db });
+    } else if (db.tables.has('urls') || db.tables.has('moz_places') || db.tables.has('history_items')) {
       parsed = parseHistoryDatabase(bytes, sourceName, { db });
     } else if (db.tables.size === 0 && db.walMode) {
       throw new Error(
@@ -177,7 +188,7 @@ export function parseSessionBuffer(input, options = {}) {
       );
     } else {
       throw new Error(
-        'Unrecognized SQLite database. Expected Safari CloudTabs.db, Chrome History, or Firefox places.sqlite.'
+        'Unrecognized SQLite database. Expected Safari CloudTabs.db / SafariTabs.db / History.db, Chrome History, or Firefox places.sqlite.'
       );
     }
   } else if (isSafariPlist(bytes)) {

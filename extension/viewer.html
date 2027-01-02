@@ -23,7 +23,7 @@
         <h2 id="heading-backup">Backup Files</h2>
         <div id="drop-zone" class="drop-zone">
           <p class="drop-title">Drop session files here</p>
-          <p class="drop-hint"><code>.jsonlz4</code>, <code>Session_*</code>, <code>Tabs_*</code>, <code>.plist</code>, <code>CloudTabs.db</code>, <code>History</code>, <code>places.sqlite</code>, or <code>.json</code></p>
+          <p class="drop-hint"><code>.jsonlz4</code>, <code>Session_*</code>, <code>Tabs_*</code>, <code>.plist</code>, <code>SafariTabs.db</code>, <code>CloudTabs.db</code>, <code>History</code>, <code>places.sqlite</code>, or <code>.json</code></p>
           <input id="file-input" type="file" multiple hidden>
           <button id="browse-btn" type="button" class="btn btn-secondary btn-sm">Choose Files</button>
         </div>
@@ -119,8 +119,13 @@
           </button>
           <button id="restore-selected-btn" type="button" class="btn btn-primary" disabled>Restore Selected (0)</button>
           <button id="restore-selected-win-btn" type="button" class="btn btn-secondary" disabled>Open Selected in Window</button>
+          <button id="copy-urls-btn" type="button" class="btn btn-secondary" disabled>Copy URLs</button>
           <button id="export-md-btn" type="button" class="btn btn-secondary" disabled>Export MD</button>
           <button id="export-json-btn" type="button" class="btn btn-secondary" disabled>Export JSON</button>
+          <button id="theme-toggle-btn" type="button" class="btn btn-icon" aria-label="Switch theme" title="Switch theme">
+            <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+            <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          </button>
         </div>
       </header>
 

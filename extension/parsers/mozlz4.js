@@ -216,6 +216,17 @@ function normalizeFirefoxTab(rawTab, fallbackIndex, groupsById = null) {
 
   const group = rawTab.groupId && groupsById?.has(rawTab.groupId) ? groupsById.get(rawTab.groupId) : null;
 
+  const history = [];
+  if (entries.length > 1) {
+    const seenHist = new Set();
+    for (let i = entries.length - 1; i >= 0 && history.length < 25; i--) {
+      const e = entries[i];
+      if (!e?.url || seenHist.has(e.url)) continue;
+      seenHist.add(e.url);
+      history.push({ url: e.url, title: e.title || e.url });
+    }
+  }
+
   return {
     id: `ff-tab-${fallbackIndex}`,
     title: activeEntry?.title || url,
@@ -224,6 +235,7 @@ function normalizeFirefoxTab(rawTab, fallbackIndex, groupsById = null) {
     hidden: Boolean(rawTab.hidden),
     lastAccessed: typeof rawTab.lastAccessed === 'number' ? rawTab.lastAccessed : null,
     historyCount: entries.length,
+    ...(history.length > 1 ? { history } : {}),
     group,
   };
 }

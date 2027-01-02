@@ -1,4 +1,4 @@
-import { parseSessionBuffer, sessionToMarkdown, diffSessions } from './parsers/index.js';
+import { parseSessionBuffer, sessionToMarkdown, diffSessions, dedupeTabs } from './parsers/index.js';
 import { TARGET_START_PATHS, detectClientOs } from './parsers/paths.js';
 
 const SAFE_GROUP_COLORS = new Set([
@@ -29,8 +29,10 @@ const searchInput = document.getElementById('search-input');
 const diffFileInput = document.getElementById('diff-file-input');
 const diffFileBtn = document.getElementById('diff-file-btn');
 const clearDiffBtn = document.getElementById('clear-diff-btn');
+const copyUrlsBtn = document.getElementById('copy-urls-btn');
 const exportMdBtn = document.getElementById('export-md-btn');
 const exportJsonBtn = document.getElementById('export-json-btn');
+const themeToggleBtn = document.getElementById('theme-toggle-btn');
 const results = document.getElementById('results');
 const startPathsHint = document.getElementById('start-paths-hint');
 const startPathsList = document.getElementById('start-paths-list');
@@ -293,6 +295,39 @@ function render() {
         title.append(pill);
       }
 
+      let historyStack = null;
+      if (Array.isArray(tab.history) && tab.history.length > 1) {
+        const histBtn = document.createElement('button');
+        histBtn.type = 'button';
+        histBtn.className = 'history-toggle';
+        histBtn.setAttribute('aria-expanded', 'false');
+        histBtn.textContent = `${tab.history.length} pages`;
+        histBtn.addEventListener('click', () => {
+          const open = histBtn.getAttribute('aria-expanded') === 'true';
+          histBtn.setAttribute('aria-expanded', String(!open));
+          if (historyStack) historyStack.hidden = open;
+        });
+        title.append(histBtn);
+
+        historyStack = document.createElement('ul');
+        historyStack.className = 'history-stack';
+        historyStack.setAttribute('role', 'list');
+        historyStack.hidden = true;
+        for (const h of tab.history) {
+          const hLi = document.createElement('li');
+          hLi.className = 'history-item';
+          const hLink = document.createElement('a');
+          hLink.textContent = h.title && h.title !== h.url ? `${h.title} — ${h.url}` : h.url;
+          if (/^(https?|ftp):/i.test(h.url)) {
+            hLink.href = h.url;
+            hLink.target = '_blank';
+            hLink.rel = 'noopener noreferrer';
+          }
+          hLi.append(hLink);
+          historyStack.append(hLi);
+        }
+      }
+
       const link = document.createElement('a');
       link.className = 'tab-url';
       link.textContent = tab.url;
@@ -303,6 +338,7 @@ function render() {
       }
 
       li.append(title, link);
+      if (historyStack) li.append(historyStack);
       ulFrag.append(li);
     }
 
@@ -425,6 +461,37 @@ clearDiffBtn.addEventListener('click', () => {
   }
   render();
 });
+copyUrlsBtn?.addEventListener('click', async () => {
+  const active = getDisplaySession();
+  if (!active) return;
+  const q = searchInput.value.trim().toLowerCase();
+  const visibleTabs = getGroups(active).flatMap((g) =>
+    q
+      ? g.tabs.filter(
+          (t) =>
+            (t.title || '').toLowerCase().includes(q) ||
+            (t.url || '').toLowerCase().includes(q)
+        )
+      : g.tabs
+  );
+  const { unique } = dedupeTabs(visibleTabs);
+  const urls = unique.map((t) => t.url).filter(Boolean);
+  if (urls.length === 0) {
+    setStatus('No visible URLs to copy.', true);
+    return;
+  }
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(urls.join('\n'));
+    } else if (!legacyCopy(urls.join('\n'))) {
+      throw new Error('Copy failed');
+    }
+    setStatus(`Copied ${urls.length} URL${urls.length === 1 ? '' : 's'} to clipboard.`);
+  } catch {
+    setStatus('Could not copy URLs to clipboard.', true);
+  }
+});
+
 exportMdBtn.addEventListener('click', () => {
   const active = getDisplaySession();
   if (!active) return;
@@ -434,4 +501,55 @@ exportJsonBtn.addEventListener('click', () => {
   const active = getDisplaySession();
   if (!active) return;
   downloadFile('sessionsync-export.json', JSON.stringify(active, null, 2), 'application/json;charset=utf-8');
+});
+
+function getEffectiveTheme() {
+  const saved = document.documentElement.dataset.theme;
+  if (saved === 'light' || saved === 'dark') return saved;
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function syncThemeToggleButton() {
+  if (!themeToggleBtn) return;
+  const next = getEffectiveTheme() === 'dark' ? 'light' : 'dark';
+  const label = `Switch to ${next} mode`;
+  themeToggleBtn.setAttribute('aria-label', label);
+  themeToggleBtn.title = label;
+}
+
+try {
+  const stored = localStorage.getItem('sessionsync-theme');
+  if (stored === 'light' || stored === 'dark') {
+    document.documentElement.dataset.theme = stored;
+  }
+} catch {
+  // ignore storage errors
+}
+syncThemeToggleButton();
+themeToggleBtn?.addEventListener('click', () => {
+  const next = getEffectiveTheme() === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try {
+    localStorage.setItem('sessionsync-theme', next);
+  } catch {
+    // ignore storage errors
+  }
+  syncThemeToggleButton();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (
+    e.key === '/' &&
+    !controls.hidden &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey &&
+    !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
+  ) {
+    e.preventDefault();
+    searchInput.focus();
+  } else if (e.key === 'Escape' && document.activeElement === searchInput && searchInput.value) {
+    searchInput.value = '';
+    render();
+  }
 });

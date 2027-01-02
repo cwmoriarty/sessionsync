@@ -165,4 +165,7 @@ func TestExpandUserPathAndBrowserSelection(t *testing.T) {
 	if len(dirs) != 1 || dirs[0] != filepath.Join(chromeBase, "NativeMessagingHosts") || installFF {
 		t.Fatalf("expected only installed chrome dir and installFF=false, got dirs=%v installFF=%v", dirs, installFF)
 	}
+	if classifyFormat("SafariTabs.db") != "safari-tabsdb" || classifyFormat("History.db") != "safari-history" {
+		t.Fatalf("unexpected Safari SQLite format classification")
+	}
 }

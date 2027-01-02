@@ -21,9 +21,15 @@ export const TARGET_START_PATHS = {
         path: '~/Library/Application Support/Google/Chrome',
       },
       {
+        id: 'mac-safari-tabs',
+        browser: 'Safari',
+        note: 'SafariTabs.db and CloudTabs.db',
+        path: '~/Library/Containers/com.apple.Safari/Data/Library/Safari',
+      },
+      {
         id: 'mac-safari',
         browser: 'Safari',
-        note: 'LastSession.plist and CloudTabs.db',
+        note: 'RecentlyClosedTabs.plist and History.db',
         path: '~/Library/Safari',
       },
       {

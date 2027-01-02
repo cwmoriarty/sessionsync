@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — SessionSync
 
-> Last Updated: 2026-12-26
+> Last Updated: 2027-01-01
 
 ## Store Listing
 
@@ -101,7 +101,8 @@ https://sessionsync.app/privacy.html
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 0.3.3 | 2026-12-26 | Added live open-tab inspection and export with Tab Groups, evergreen Homebrew opt paths across upgrades, browser-aware native host registration without creating folders for uninstalled browsers, tilde/env path expansion in custom scans, multi-file drop diffing on sessionsync.app, and WCAG keyboard/focus/rem accessibility hardening. | Ready for upload |
+| 0.4.0 | 2027-01-01 | Added modern macOS Safari SafariTabs.db (open windows and Tab Groups), Safari container CloudTabs.db discovery, Safari History.db fallback recovery, Chrome SNSS navigation pruning (cmd 16/17), expandable back/forward tab history stacks, per-window tri-state checkboxes, one-click Copy URLs, keyboard search shortcuts, and upper-right light/dark theme toggle. | Ready for upload |
+| 0.3.3 | 2026-12-26 | Added live open-tab inspection and export with Tab Groups, evergreen Homebrew opt paths across upgrades, browser-aware native host registration without creating folders for uninstalled browsers, tilde/env path expansion in custom scans, multi-file drop diffing on sessionsync.app, and WCAG keyboard/focus/rem accessibility hardening. | Superseded |
 | 0.3.2 | 2026-12-20 | Fixed Linux CI XDG_CONFIG_HOME isolation, enforced file magic validation in Go native host, added Node/Go sessionsync-host CLI parity, hardened SQLite cell bounds and JSON group color sanitization, and fixed multi-file drop diff registration. | Superseded |
 | 0.3.1 | 2026-12-19 | Security & quality audit: strict Native Messaging file/symlink allowlist, parser bounds hardening, Firefox 137+ native Tab Groups, zero-innerHTML AMO compliance, resilient Mozilla Sync decryption, and mobile sidebar layout fix. | Superseded |
 | 0.3.0 | 2026-12-19 | Added Chrome History & Firefox places.sqlite fallback parsers, modern macOS Safari RecentlyClosedTabs.plist support, Mozilla Account OAuth PKCE flow, zero-Node Go standalone helper binaries, and store screenshots/promo tile. | Superseded |
@@ -111,7 +112,7 @@ https://sessionsync.app/privacy.html
 ## Review Notes
 
 ### Submission Steps
-1. Build packages with `npm run build` (outputs `dist/sessionsync-chrome-v0.3.3.zip` and `dist/sessionsync-firefox-v0.3.3.xpi`).
-2. Upload `dist/sessionsync-chrome-v0.3.3.zip` plus `store-assets/*.png` to the Chrome Web Store Developer Dashboard using the copy and justifications above.
-3. Upload `dist/sessionsync-firefox-v0.3.3.xpi` to Firefox AMO (`addons.mozilla.org`).
+1. Build packages with `npm run build` (outputs `dist/sessionsync-chrome-v0.4.0.zip` and `dist/sessionsync-firefox-v0.4.0.xpi`).
+2. Upload `dist/sessionsync-chrome-v0.4.0.zip` plus `store-assets/*.png` to the Chrome Web Store Developer Dashboard using the copy and justifications above.
+3. Upload `dist/sessionsync-firefox-v0.4.0.xpi` to Firefox AMO (`addons.mozilla.org`).
 4. After CWS publishes the extension, copy the permanent store-assigned extension ID into `DEFAULT_CHROME_ID` in `bin/sessionsync.js`, `cmd/sessionsync-host/main.go`, `native-host/install.sh`, and `native-host/install.ps1` so users do not need to pass `--chrome-id`.

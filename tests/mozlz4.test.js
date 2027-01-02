@@ -71,6 +71,8 @@ test('mozLz4 round-trip compression and decompression handles repeated data and 
   assert.equal(session.windows[0].tabs[0].url, 'https://sessionsync.app/');
   assert.equal(session.windows[0].tabs[0].pinned, true);
   assert.equal(session.windows[0].tabs[0].historyCount, 2);
+  assert.equal(session.windows[0].tabs[0].history.length, 2);
+  assert.equal(session.windows[0].tabs[0].history[1].url, 'https://example.com/start');
   assert.equal(session.closedTabs.length, 1);
   assert.equal(session.closedTabs[0].url, 'https://news.ycombinator.com/');
   assert.equal(session.closedWindows.length, 1);

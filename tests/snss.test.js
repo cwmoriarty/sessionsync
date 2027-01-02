@@ -206,3 +206,23 @@ test('SNSS SetTabGroup decodes cleanly even when 64-bit struct padding bytes are
   assert.equal(session.windows[0].tabs[0].group?.color, 'purple');
   assert.equal(session.windows[0].tabs[0].group?.collapsed, true);
 });
+
+test('SNSS parser handles navigation pruning (cmd 16/17) and exposes back/forward tab.history', () => {
+  const snss = buildSnssBuffer([
+    { id: 0, payload: i32Pair(1, 20) },
+    { id: 6, payload: buildNavigationPickle({ tabId: 20, navIndex: 0, url: 'https://pruned-front.example/', title: 'Front' }) },
+    { id: 6, payload: buildNavigationPickle({ tabId: 20, navIndex: 1, url: 'https://page1.example/', title: 'Page 1' }) },
+    { id: 6, payload: buildNavigationPickle({ tabId: 20, navIndex: 2, url: 'https://page2.example/', title: 'Page 2' }) },
+    { id: 6, payload: buildNavigationPickle({ tabId: 20, navIndex: 3, url: 'https://pruned-back.example/', title: 'Back' }) },
+    { id: 16, payload: i32Pair(20, 3) }, // prune navIndex >= 3
+    { id: 17, payload: i32Pair(20, 1) }, // prune 1 entry from front (shifts 1->0, 2->1)
+  ]);
+
+  const session = parseSessionBuffer(snss, { sourceName: 'Session_888' });
+  const tab = session.windows[0].tabs[0];
+  assert.equal(tab.url, 'https://page2.example/');
+  assert.equal(tab.historyCount, 2);
+  assert.equal(tab.history.length, 2);
+  assert.equal(tab.history[0].url, 'https://page2.example/');
+  assert.equal(tab.history[1].url, 'https://page1.example/');
+});

@@ -20,7 +20,7 @@ import (
 
 const (
 	hostName           = "com.sessionsync.host"
-	hostVersion        = "0.3.3"
+	hostVersion        = "0.4.0"
 	defaultFirefoxID   = "sessionsync@sessionsync.app"
 	maxFileBytes       = 64 * 1024 * 1024 // 64 MB
 	chunkCharLimit     = 650000           // Safely under 1 MB Native Messaging limit
@@ -35,6 +35,8 @@ var (
 		"LastSession.plist":        true,
 		"RecentlyClosedTabs.plist": true,
 		"CloudTabs.db":             true,
+		"SafariTabs.db":            true,
+		"History.db":               true,
 	}
 	envPlaceholderRe = regexp.MustCompile(`%([A-Za-z_][A-Za-z0-9_]*)%`)
 )
@@ -154,6 +156,7 @@ func getBrowserRoots(goos, homeDir string, getenv func(string) string) []Browser
 			BrowserRoot{"Arc", "chromium", filepath.Join(appSupport, "Arc", "User Data")},
 			BrowserRoot{"Vivaldi", "chromium", filepath.Join(appSupport, "Vivaldi")},
 			BrowserRoot{"Firefox", "firefox", filepath.Join(appSupport, "Firefox", "Profiles")},
+			BrowserRoot{"Safari", "safari", filepath.Join(homeDir, "Library", "Containers", "com.apple.Safari", "Data", "Library", "Safari")},
 			BrowserRoot{"Safari", "safari", filepath.Join(homeDir, "Library", "Safari")},
 			BrowserRoot{"Zen Browser", "firefox", filepath.Join(appSupport, "zen", "Profiles")},
 			BrowserRoot{"LibreWolf", "firefox", filepath.Join(appSupport, "librewolf", "Profiles")},
@@ -214,6 +217,10 @@ func classifyFormat(name string) string {
 		return "safari-plist"
 	case name == "CloudTabs.db":
 		return "safari-cloudtabs"
+	case name == "SafariTabs.db":
+		return "safari-tabsdb"
+	case name == "History.db":
+		return "safari-history"
 	case name == "History":
 		return "chrome-history"
 	case lower == "places.sqlite":
@@ -370,15 +377,22 @@ func scanSafariRoot(root BrowserRoot) []DiscoveredFile {
 			continue
 		}
 		profile := "Default"
-		if f.Name() == "CloudTabs.db" {
+		displayName := f.Name()
+		switch f.Name() {
+		case "CloudTabs.db":
 			profile = "iCloud Tabs"
+		case "SafariTabs.db":
+			profile = "Tab Groups"
+		case "History.db":
+			profile = "History"
+			displayName = "History.db (fallback)"
 		}
 		out = append(out, DiscoveredFile{
 			ID:      full,
 			Browser: root.Browser,
 			Engine:  "safari",
 			Profile: profile,
-			Name:    f.Name(),
+			Name:    displayName,
 			Path:    full,
 			Format:  classifyFormat(f.Name()),
 			Size:    info.Size(),

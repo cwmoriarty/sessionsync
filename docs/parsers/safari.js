@@ -217,3 +217,111 @@ export function parseSafariCloudTabs(bytes, sourceName = 'CloudTabs.db', options
     warnings,
   };
 }
+
+export function isSafariTabsDb(bytes) {
+  if (!isSqlite(bytes)) return false;
+  try {
+    const db = openSqliteReadOnly(bytes);
+    return db.tables.has('bookmarks') && db.tables.has('windows');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Parse modern macOS Safari `SafariTabs.db` (open windows, Safari Tab Groups, and closed tabs).
+ */
+export function parseSafariTabsDb(bytes, sourceName = 'SafariTabs.db', options = {}) {
+  const db = options.db || openSqliteReadOnly(bytes);
+  if (!db.tables.has('bookmarks')) {
+    throw new Error('SQLite database does not contain a Safari bookmarks/tabs table.');
+  }
+
+  const rows = db.readTable('bookmarks');
+  const groupsById = new Map();
+  const openByParent = new Map();
+  const closedTabs = [];
+  let latestTimestamp = null;
+
+  const noteTime = (ms) => {
+    if (ms && (!latestTimestamp || ms > latestTimestamp)) latestTimestamp = ms;
+  };
+
+  for (const row of rows) {
+    if (row.deleted === 1 || row.hidden === 1) continue;
+    const rowId = row.id ?? row._rowid;
+    if (row.type === 1 && rowId != null) {
+      groupsById.set(rowId, {
+        id: rowId,
+        title: typeof row.title === 'string' && row.title.trim() ? row.title.trim() : '',
+        orderIndex: typeof row.order_index === 'number' ? row.order_index : row._rowid,
+      });
+    }
+  }
+
+  for (const row of rows) {
+    if (row.deleted === 1 || row.hidden === 1) continue;
+    if (row.type !== 0) continue;
+    const url = row.url;
+    if (typeof url !== 'string' || url.length === 0) continue;
+
+    const closedAt = toUnixMs(row.date_closed);
+    const lastAccessed = toUnixMs(row.last_modified) || closedAt;
+    noteTime(lastAccessed);
+
+    const parentMeta = groupsById.get(row.parent);
+    const tab = {
+      id: `safari-tabdb-${row.external_uuid || row.id || row._rowid}`,
+      title: typeof row.title === 'string' && row.title.trim() ? row.title.trim() : url,
+      url,
+      pinned: false,
+      hidden: false,
+      lastAccessed,
+      closedAt,
+      _pos: typeof row.order_index === 'number' ? row.order_index : row._rowid,
+    };
+
+    if (closedAt) {
+      const { _pos, ...clean } = tab;
+      closedTabs.push(clean);
+    } else {
+      const parentKey = row.parent ?? 'default';
+      if (!openByParent.has(parentKey)) {
+        openByParent.set(parentKey, {
+          title: parentMeta?.title || '',
+          order: parentMeta?.orderIndex ?? 0,
+          tabs: [],
+        });
+      }
+      openByParent.get(parentKey).tabs.push(tab);
+    }
+  }
+
+  const sortedGroups = [...openByParent.entries()].sort((a, b) => a[1].order - b[1].order);
+  const windows = sortedGroups.map(([parentKey, entry], idx) => {
+    entry.tabs.sort((a, b) => a._pos - b._pos);
+    return {
+      id: `safari-group-${parentKey}`,
+      title: entry.title || `Safari Window ${idx + 1}`,
+      tabs: entry.tabs.map(({ _pos, ...rest }) => rest),
+    };
+  });
+
+  const warnings = [];
+  if (windows.length === 0 && closedTabs.length === 0 && db.walMode) {
+    warnings.push(
+      'SafariTabs.db uses SQLite Write-Ahead Logging (WAL); uncheckpointed tabs remain in SafariTabs.db-wal until Safari checkpoints.'
+    );
+  }
+
+  return {
+    format: 'safari-tabsdb',
+    browserHint: 'Safari',
+    sourceName,
+    timestamp: latestTimestamp,
+    windows,
+    closedWindows: [],
+    closedTabs,
+    warnings,
+  };
+}

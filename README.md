@@ -15,9 +15,9 @@ Website and local backup inspector: **[sessionsync.app](https://sessionsync.app)
 - **Supported formats:**
   - Firefox `sessionstore.jsonlz4`, `recovery.jsonlz4`, `recovery.baklz4`, `previous.jsonlz4`, `upgrade.jsonlz4-*`, `sessionstore.js`, and fallback `places.sqlite`
   - Chrome / Chromium `Sessions/Session_*`, `Sessions/Tabs_*` (SNSS v1/v3 with Tab Groups), and fallback `History`
-  - Safari `LastSession.plist`, `RecentlyClosedTabs.plist` (legacy and modern macOS binary/XML plist), and `CloudTabs.db` (iCloud Tabs SQLite)
+  - Safari `SafariTabs.db` (open windows and Tab Groups), `CloudTabs.db` (iCloud Tabs), `LastSession.plist`, `RecentlyClosedTabs.plist`, and fallback `History.db`
   - Plain JSON session exports
-- **Direct recovery and export:** Open single tabs, open selected tabs, restore full windows with tab groups, or export to Markdown / JSON.
+- **Direct recovery and export:** Open single tabs, open selected tabs (including per-window checkboxes and expandable back/forward tab history stacks), restore full windows with tab groups, copy URLs to clipboard, or export to Markdown / JSON.
 
 ## Project Layout
 
@@ -64,7 +64,7 @@ sessionsync diff <backup-file> <current-file>
 
 ### GitHub Releases (macOS, Linux, and Windows)
 
-1. Download `sessionsync-chrome-v0.3.3.zip` (or `sessionsync-firefox-v0.3.3.xpi`) and the `sessionsync-host` binary for your OS from [GitHub Releases](https://github.com/cwmoriarty/sessionsync/releases/latest).
+1. Download `sessionsync-chrome-v0.4.0.zip` (or `sessionsync-firefox-v0.4.0.xpi`) and the `sessionsync-host` binary for your OS from [GitHub Releases](https://github.com/cwmoriarty/sessionsync/releases/latest).
 2. Unzip the Chrome package and load it unpacked at `chrome://extensions`, then register the standalone helper with your extension ID:
 
 **macOS / Linux:**

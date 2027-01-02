@@ -400,6 +400,35 @@ export function parseSnss(bytes, sourceName = 'Session') {
           }
           break;
         }
+        case 16: {
+          // kCommandTabNavigationPathPrunedFromBack: tab_id (int32), index (int32)
+          const tabId = readInt32LE(payload, 0);
+          const index = readInt32LE(payload, 4);
+          if (tabId !== null && index !== null && tabsById.has(tabId)) {
+            const tab = tabsById.get(tabId);
+            for (const navIdx of [...tab.navigations.keys()]) {
+              if (navIdx >= index) tab.navigations.delete(navIdx);
+            }
+          }
+          break;
+        }
+        case 17: {
+          // kCommandTabNavigationPathPrunedFromFront: tab_id (int32), count (int32)
+          const tabId = readInt32LE(payload, 0);
+          const count = readInt32LE(payload, 4);
+          if (tabId !== null && count !== null && count > 0 && tabsById.has(tabId)) {
+            const tab = tabsById.get(tabId);
+            const shifted = new Map();
+            for (const [navIdx, navVal] of tab.navigations.entries()) {
+              if (navIdx >= count) shifted.set(navIdx - count, navVal);
+            }
+            tab.navigations = shifted;
+            if (tab.selectedNavIndex !== null) {
+              tab.selectedNavIndex = Math.max(0, tab.selectedNavIndex - count);
+            }
+          }
+          break;
+        }
         case 23: {
           // kCommandLastActiveTime: tab_id (int32), time (int64)
           const tabId = readInt32LE(payload, 0);
@@ -480,14 +509,26 @@ export function parseSnss(bytes, sourceName = 'Session') {
     if (tab.navigations.size === 0) continue;
 
     // Pick selected navigation or highest index navigation
+    const sortedKeys = [...tab.navigations.keys()].sort((a, b) => a - b);
     let activeNav = null;
     if (tab.selectedNavIndex !== null && tab.navigations.has(tab.selectedNavIndex)) {
       activeNav = tab.navigations.get(tab.selectedNavIndex);
     } else {
-      const sortedKeys = [...tab.navigations.keys()].sort((a, b) => a - b);
       activeNav = tab.navigations.get(sortedKeys[sortedKeys.length - 1]);
     }
     if (!activeNav || !activeNav.url) continue;
+
+    // Preserve deduplicated back/forward history stack (up to 25 entries, newest first)
+    const history = [];
+    if (sortedKeys.length > 1) {
+      const seenHist = new Set();
+      for (let i = sortedKeys.length - 1; i >= 0 && history.length < 25; i--) {
+        const entry = tab.navigations.get(sortedKeys[i]);
+        if (!entry?.url || seenHist.has(entry.url)) continue;
+        seenHist.add(entry.url);
+        history.push({ url: entry.url, title: entry.title || entry.url });
+      }
+    }
 
     const groupMeta = tab.groupToken
       ? groupsByToken.get(tab.groupToken) || {
@@ -507,6 +548,7 @@ export function parseSnss(bytes, sourceName = 'Session') {
       lastAccessed: tab.lastActive,
       closedAt: tab.closedAt,
       historyCount: tab.navigations.size,
+      ...(history.length > 1 ? { history } : {}),
       group: groupMeta,
       _sortIndex: tab.index,
       _rawId: tab.id,

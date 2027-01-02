@@ -20,6 +20,7 @@ test('getBrowserRoots resolves expected profile locations across darwin, linux, 
   const macRoots = getBrowserRoots({ platform: 'darwin', homeDir: '/Users/alice' });
   assert.ok(macRoots.some((r) => r.browser === 'Google Chrome' && r.dir.includes('Library/Application Support/Google/Chrome')));
   assert.ok(macRoots.some((r) => r.browser === 'Firefox' && r.dir.includes('Library/Application Support/Firefox/Profiles')));
+  assert.ok(macRoots.some((r) => r.browser === 'Safari' && r.dir.includes('Containers/com.apple.Safari/Data/Library/Safari')));
 
   const linuxRoots = getBrowserRoots({ platform: 'linux', homeDir: '/home/alice', env: {} });
   assert.ok(linuxRoots.some((r) => r.browser === 'Google Chrome' && r.dir.includes('.config/google-chrome')));

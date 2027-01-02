@@ -94,8 +94,10 @@ const els = {
   toggleAllBtn: document.getElementById('toggle-all-btn'),
   restoreSelectedBtn: document.getElementById('restore-selected-btn'),
   restoreSelectedWinBtn: document.getElementById('restore-selected-win-btn'),
+  copyUrlsBtn: document.getElementById('copy-urls-btn'),
   exportMdBtn: document.getElementById('export-md-btn'),
   exportJsonBtn: document.getElementById('export-json-btn'),
+  themeToggleBtn: document.getElementById('theme-toggle-btn'),
   statusBanner: document.getElementById('status-banner'),
   sessionHeader: document.getElementById('session-header'),
   sessionTitle: document.getElementById('session-title'),
@@ -153,11 +155,60 @@ async function sendBackground(message) {
   return await chrome.runtime.sendMessage(message);
 }
 
+function getEffectiveTheme() {
+  const saved = document.documentElement.dataset.theme;
+  if (saved === 'light' || saved === 'dark') return saved;
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function syncThemeToggleButton() {
+  if (!els.themeToggleBtn) return;
+  const current = getEffectiveTheme();
+  const next = current === 'dark' ? 'light' : 'dark';
+  const label = `Switch to ${next} mode`;
+  els.themeToggleBtn.setAttribute('aria-label', label);
+  els.themeToggleBtn.title = label;
+}
+
+function initThemeToggle() {
+  try {
+    const stored = localStorage.getItem('sessionsync-theme');
+    if (stored === 'light' || stored === 'dark') {
+      document.documentElement.dataset.theme = stored;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  syncThemeToggleButton();
+  els.themeToggleBtn?.addEventListener('click', () => {
+    const next = getEffectiveTheme() === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem('sessionsync-theme', next);
+    } catch {
+      // ignore storage errors
+    }
+    syncThemeToggleButton();
+  });
+}
+
+function syncWindowCheckboxes() {
+  for (const details of els.windowsContainer.querySelectorAll(':scope > details.window-card')) {
+    const winCb = details.querySelector(':scope > summary .window-check');
+    if (!winCb) continue;
+    const tabChecks = [...details.querySelectorAll('.tab-check')];
+    const checkedCount = tabChecks.filter((c) => c.checked).length;
+    winCb.checked = tabChecks.length > 0 && checkedCount === tabChecks.length;
+    winCb.indeterminate = checkedCount > 0 && checkedCount < tabChecks.length;
+  }
+}
+
 function updateSelectionButtons() {
   const count = state.selectedTabs.size;
   els.restoreSelectedBtn.textContent = `Restore Selected (${count})`;
   els.restoreSelectedBtn.disabled = count === 0;
   els.restoreSelectedWinBtn.disabled = count === 0;
+  syncWindowCheckboxes();
 }
 
 function getDisplaySession() {
@@ -305,6 +356,7 @@ function renderActiveSession() {
     els.diffBanner.hidden = true;
     els.warningsBox.hidden = true;
     els.windowsContainer.textContent = '';
+    els.copyUrlsBtn.disabled = true;
     els.exportMdBtn.disabled = true;
     els.exportJsonBtn.disabled = true;
     els.toggleAllBtn.hidden = true;
@@ -314,6 +366,7 @@ function renderActiveSession() {
 
   els.emptyState.hidden = true;
   els.sessionHeader.hidden = false;
+  els.copyUrlsBtn.disabled = false;
   els.exportMdBtn.disabled = false;
   els.exportJsonBtn.disabled = false;
 
@@ -354,7 +407,29 @@ function renderActiveSession() {
 
     const left = document.createElement('span');
     left.className = 'summary-left';
-    left.textContent = group.title;
+
+    const winCb = document.createElement('input');
+    winCb.type = 'checkbox';
+    winCb.className = 'window-check';
+    winCb.setAttribute('aria-label', `Select all tabs in ${group.title}`);
+    winCb.addEventListener('click', (e) => e.stopPropagation());
+    winCb.addEventListener('change', () => {
+      for (const { tab, rowKey } of filteredEntries) {
+        if (winCb.checked) {
+          if (isRestorableHttpUrl(tab.url)) state.selectedTabs.set(rowKey, tab);
+        } else {
+          state.selectedTabs.delete(rowKey);
+        }
+      }
+      for (const cb of list.querySelectorAll('.tab-check')) {
+        cb.checked = state.selectedTabs.has(cb.dataset.rowKey);
+      }
+      updateSelectionButtons();
+    });
+
+    const titleText = document.createElement('span');
+    titleText.textContent = group.title;
+    left.append(winCb, titleText);
 
     const actions = document.createElement('span');
     actions.className = 'summary-actions';
@@ -419,6 +494,38 @@ function renderActiveSession() {
         pill.textContent = tab.group.title || 'Group';
         titleLine.append(pill);
       }
+      let historyStack = null;
+      if (Array.isArray(tab.history) && tab.history.length > 1) {
+        const histBtn = document.createElement('button');
+        histBtn.type = 'button';
+        histBtn.className = 'history-toggle';
+        histBtn.setAttribute('aria-expanded', 'false');
+        histBtn.textContent = `${tab.history.length} pages`;
+        histBtn.addEventListener('click', () => {
+          const open = histBtn.getAttribute('aria-expanded') === 'true';
+          histBtn.setAttribute('aria-expanded', String(!open));
+          if (historyStack) historyStack.hidden = open;
+        });
+        titleLine.append(histBtn);
+
+        historyStack = document.createElement('ul');
+        historyStack.className = 'history-stack';
+        historyStack.setAttribute('role', 'list');
+        historyStack.hidden = true;
+        for (const h of tab.history) {
+          const hLi = document.createElement('li');
+          hLi.className = 'history-item';
+          const hLink = document.createElement('a');
+          hLink.textContent = h.title && h.title !== h.url ? `${h.title} — ${h.url}` : h.url;
+          if (/^(https?|ftp):/i.test(h.url)) {
+            hLink.href = h.url;
+            hLink.target = '_blank';
+            hLink.rel = 'noopener noreferrer';
+          }
+          hLi.append(hLink);
+          historyStack.append(hLi);
+        }
+      }
 
       const urlLink = document.createElement('a');
       urlLink.className = 'tab-url';
@@ -430,6 +537,7 @@ function renderActiveSession() {
       }
 
       info.append(titleLine, urlLink);
+      if (historyStack) info.append(historyStack);
 
       const openBtn = document.createElement('button');
       openBtn.type = 'button';
@@ -846,6 +954,27 @@ els.restoreSelectedWinBtn.addEventListener('click', async () => {
   await restoreItems([...state.selectedTabs.values()], true);
 });
 
+els.copyUrlsBtn.addEventListener('click', async () => {
+  const session = getDisplaySession();
+  if (!session) return;
+  let tabs = [...state.selectedTabs.values()];
+  if (tabs.length === 0) {
+    tabs = getAllGroups(session).flatMap((g) => filterGroupTabsWithKeys(g).map((e) => e.tab));
+  }
+  const { unique } = dedupeTabs(tabs);
+  const urls = unique.map((t) => t.url).filter(Boolean);
+  if (urls.length === 0) {
+    showStatus('No URLs to copy.', true);
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(urls.join('\n'));
+    showStatus(`Copied ${urls.length} URL${urls.length === 1 ? '' : 's'} to clipboard.`);
+  } catch {
+    showStatus('Could not copy URLs to clipboard.', true);
+  }
+});
+
 els.exportMdBtn.addEventListener('click', () => {
   const session = getDisplaySession();
   if (!session) return;
@@ -1093,6 +1222,24 @@ function renderStartPaths(osKey) {
 for (const btn of document.querySelectorAll('.os-btn')) {
   btn.addEventListener('click', () => renderStartPaths(btn.dataset.os));
 }
+document.addEventListener('keydown', (e) => {
+  if (
+    e.key === '/' &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey &&
+    !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)
+  ) {
+    e.preventDefault();
+    els.searchInput.focus();
+  } else if (e.key === 'Escape' && document.activeElement === els.searchInput && els.searchInput.value) {
+    els.searchInput.value = '';
+    state.searchQuery = '';
+    renderActiveSession();
+  }
+});
+
+initThemeToggle();
 renderStartPaths(detectClientOs());
 
 (async () => {

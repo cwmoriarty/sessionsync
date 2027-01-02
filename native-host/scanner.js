@@ -9,7 +9,13 @@ import os from 'node:os';
 
 const CHROMIUM_FILE_RE = /^(Session|Tabs)_\d+$/;
 const FIREFOX_FILE_RE = /^(sessionstore|recovery|previous|upgrade).*\.jsonlz4$|^recovery\.baklz4$|^sessionstore\.js$|^places\.sqlite$/i;
-const SAFARI_FILES = new Set(['LastSession.plist', 'RecentlyClosedTabs.plist', 'CloudTabs.db']);
+const SAFARI_FILES = new Set([
+  'LastSession.plist',
+  'RecentlyClosedTabs.plist',
+  'CloudTabs.db',
+  'SafariTabs.db',
+  'History.db',
+]);
 const CHROMIUM_FALLBACK_FILES = new Set(['History']);
 const MAX_BACKUP_SCAN_FILES = 500;
 
@@ -73,6 +79,7 @@ export function getBrowserRoots({
       { browser: 'Arc', engine: 'chromium', dir: path.join(appSupport, 'Arc', 'User Data') },
       { browser: 'Vivaldi', engine: 'chromium', dir: path.join(appSupport, 'Vivaldi') },
       { browser: 'Firefox', engine: 'firefox', dir: path.join(appSupport, 'Firefox', 'Profiles') },
+      { browser: 'Safari', engine: 'safari', dir: path.join(homeDir, 'Library', 'Containers', 'com.apple.Safari', 'Data', 'Library', 'Safari') },
       { browser: 'Safari', engine: 'safari', dir: path.join(homeDir, 'Library', 'Safari') },
       { browser: 'Zen Browser', engine: 'firefox', dir: path.join(appSupport, 'zen', 'Profiles') },
       { browser: 'LibreWolf', engine: 'firefox', dir: path.join(appSupport, 'librewolf', 'Profiles') }
@@ -153,6 +160,8 @@ function classifyFormat(filename) {
   }
   if (filename.toLowerCase().endsWith('.plist')) return 'safari-plist';
   if (filename === 'CloudTabs.db') return 'safari-cloudtabs';
+  if (filename === 'SafariTabs.db') return 'safari-tabsdb';
+  if (filename === 'History.db') return 'safari-history';
   if (filename === 'History') return 'chrome-history';
   if (filename.toLowerCase() === 'places.sqlite') return 'firefox-places';
   return 'unknown';
@@ -254,11 +263,19 @@ async function scanSafariRoot(root) {
     const stat = await safeStat(fullPath);
     if (!stat || !stat.isFile() || stat.size === 0) continue;
 
+    const profile =
+      file.name === 'CloudTabs.db'
+        ? 'iCloud Tabs'
+        : file.name === 'SafariTabs.db'
+          ? 'Tab Groups'
+          : file.name === 'History.db'
+            ? 'History'
+            : 'Default';
     results.push({
       browser: root.browser,
       engine: 'safari',
-      profile: file.name === 'CloudTabs.db' ? 'iCloud Tabs' : 'Default',
-      name: file.name,
+      profile,
+      name: file.name === 'History.db' ? 'History.db (fallback)' : file.name,
       path: fullPath,
       format: classifyFormat(file.name),
       size: stat.size,
